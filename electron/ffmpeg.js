@@ -29,7 +29,7 @@ function ffprobePath() {
  * opts.onStdout / opts.onStderr get chunks as they arrive. Returns { promise, kill }.
  */
 function run(bin, args, opts = {}) {
-  const child = spawn(bin, args, { windowsHide: true });
+  const child = spawn(bin, args, { windowsHide: true, cwd: opts.cwd });
   const out = [];
   let err = '';
   child.stdout.on('data', (d) => {

@@ -186,7 +186,10 @@ function videoChunkArgs(project, chunk, outFile, opts) {
     filters.push(`[${base}][l${i}]overlay=x=${x}:y=${y}:eof_action=pass:format=auto[${next}]`);
     base = next;
   });
-  filters.push(`[${base}]format=yuv420p[vout]`);
+  // Burned in captions: a relative file name (FFmpeg runs inside the export's temp folder),
+  // which avoids the escaping trouble of Windows paths inside a filter graph.
+  const subs = opts.subtitles ? `subtitles=filename=${opts.subtitles}:fontsdir=fonts,` : '';
+  filters.push(`[${base}]${subs}format=yuv420p[vout]`);
   args.push('-filter_complex', filters.join(';'), '-map', '[vout]', '-t', num(len), '-r', String(fps), ...encoderArgs(opts, fps), '-an', outFile);
   return args;
 }

@@ -4,6 +4,9 @@ const os = require('os');
 const path = require('path');
 const { ffmpeg } = require('./ffmpeg');
 const { planChunks, videoChunkArgs, audioChunkArgs } = require('./exportGraph');
+const { buildAss } = require('./ass');
+
+const FONTS_DIR = path.join(__dirname, '..', 'assets', 'fonts');
 
 let current = null;
 
@@ -25,6 +28,7 @@ async function runExport(job, onProgress) {
   const exec = async (args, base = 0, share = 0, len = 0) => {
     if (state.cancelled) throw new Error('Export cancelled');
     const proc = ffmpeg(['-progress', 'pipe:2', '-stats_period', '0.5', ...args], {
+      cwd: tmp,
       onStderr: (s) => {
         const t = parseProgress(s);
         if (t != null && share > 0 && len > 0) onProgress({ fraction: Math.min(1, base + share * Math.min(1, t / len)), stage: 'render' });
@@ -44,6 +48,12 @@ async function runExport(job, onProgress) {
     if (!chunks.length) throw new Error('Nothing to export in that range');
     const total = end - start;
     const opts = { ...job.opts };
+    const captions = job.captions && job.captions.pages && job.captions.pages.length ? job.captions : null;
+    if (captions && !job.audioOnly) {
+      // libass reads the caption font from this folder (copied out of the app package).
+      fs.mkdirSync(path.join(tmp, 'fonts'));
+      for (const f of fs.readdirSync(FONTS_DIR)) if (f.endsWith('.ttf')) fs.copyFileSync(path.join(FONTS_DIR, f), path.join(tmp, 'fonts', f));
+    }
     const videoFiles = [];
     const audioFiles = [];
     let done = 0;
@@ -58,6 +68,12 @@ async function runExport(job, onProgress) {
       audioFiles.push(af);
       if (!job.audioOnly) {
         const vf = path.join(tmp, `v${i}.mp4`);
+        delete opts.subtitles;
+        if (captions && captions.pages.some((p) => p.end > ch.start && p.start < ch.end)) {
+          const name = `subs${i}.ass`;
+          fs.writeFileSync(path.join(tmp, name), buildAss(captions.pages, captions.style, project.width - (project.width % 2), project.height - (project.height % 2), [ch.start, ch.end]));
+          opts.subtitles = name;
+        }
         try {
           await exec(videoChunkArgs(project, ch, vf, opts), base + share * 0.2, share * 0.8, len);
         } catch (e) {

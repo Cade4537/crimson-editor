@@ -89,6 +89,46 @@ export interface Marker {
   color: string;
 }
 
+/** One spoken word, in seconds of the source file. */
+export interface Word {
+  s: number;
+  e: number;
+  w: string;
+}
+
+/** Speech found in a media file. Captions are built from it, so they follow every edit. */
+export interface Transcript {
+  model: string;
+  language: string;
+  words: Word[];
+}
+
+export interface CaptionStyle {
+  /** Text height as a fraction of the frame height. */
+  size: number;
+  color: string;
+  highlight: string;
+  outline: string;
+  /** Outline width as a fraction of the text size. */
+  outlineWidth: number;
+  box: boolean;
+  boxColor: string;
+  /** Vertical position of the caption center, 0 (top) to 1 (bottom). */
+  y: number;
+  /** Words shown at once (1 = one word at a time). */
+  maxWords: number;
+  uppercase: boolean;
+  /** Highlight the word being spoken. */
+  karaoke: boolean;
+}
+
+export interface Captions {
+  enabled: boolean;
+  /** Audio track whose speech becomes captions. */
+  trackId: string | null;
+  style: CaptionStyle;
+}
+
 export interface Project {
   version: 1;
   name: string;
@@ -99,6 +139,9 @@ export interface Project {
   tracks: Track[];
   clips: Clip[];
   markers: Marker[];
+  /** Speech per media id. */
+  transcripts?: Record<string, Transcript>;
+  captions?: Captions;
 }
 
 export const clipDuration = (c: Clip) => c.out - c.in;

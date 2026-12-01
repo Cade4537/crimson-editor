@@ -145,15 +145,46 @@ const ph = await page.evaluate(() => window.__crimson.getState().playhead);
 console.log('  playhead after play', ph.toFixed(2));
 if (!(ph > 1.5)) throw new Error('playback did not advance');
 
+step('subtitles: show, edit and burn in');
+await page.evaluate(() => {
+  const { getState } = window.__crimson;
+  const p = getState().project;
+  const m = p.media.find((x) => x.kind === 'video');
+  const a1 = p.tracks.find((t) => t.kind === 'audio');
+  const words = 'this is crimson editor making subtitles for your clips'.split(' ').map((w, i) => ({ s: 0.2 + i * 0.35, e: 0.5 + i * 0.35, w }));
+  getState().edit((d) => {
+    d.transcripts = { [m.id]: { model: 'base.en', language: 'en', words } };
+    d.captions = { enabled: true, trackId: a1.id, style: { size: 0.055, color: '#ffffff', highlight: '#ffd34d', outline: '#000000', outlineWidth: 0.12, box: false, boxColor: '#000000', y: 0.72, maxWords: 4, uppercase: true, karaoke: true } };
+  });
+  getState().setPlayhead(0.95);
+});
+await page.waitForTimeout(1000);
+const lanes = await page.locator('.tl-cap').count();
+console.log('  caption blocks on timeline', lanes);
+if (lanes < 2) throw new Error('caption lane missing');
+await shot('05-subtitles-preview');
+await page.keyboard.press('Control+Shift+T');
+await page.locator('.cap-text').first().click();
+await page.keyboard.press('Control+a');
+await page.keyboard.type('THIS IS CRIMSON');
+await page.keyboard.press('Enter');
+const edited = await page.evaluate(() => Object.values(window.__crimson.getState().project.transcripts)[0].words.slice(0, 3).map((w) => w.w).join(' '));
+console.log('  edited line', edited);
+if (edited !== 'THIS IS CRIMSON') throw new Error('caption edit failed');
+await page.getByRole('button', { name: 'Crimson', exact: true }).click();
+await shot('06-subtitles-dialog');
+await page.keyboard.press('Escape');
+
 step('export');
 const out = path.join(os.tmpdir(), `crimson-e2e-${Date.now()}.mp4`);
 const result = await page.evaluate(async (outFile) => {
   const s = window.__crimson.getState();
   const p = s.project;
   const end = Math.max(...p.clips.map((c) => c.start + c.out - c.in));
-  return window.crimson.startExport({ project: p, outFile, range: [0, end], audioOnly: false, opts: { codec: 'h264', encoder: 'cpu', quality: 'small' } });
+  return window.crimson.startExport({ project: p, outFile, range: [0, end], audioOnly: false, captions: window.__crimson.captions(p), opts: { codec: 'h264', encoder: 'cpu', quality: 'small' } });
 }, out);
 console.log('  exported', result.outFile, fs.statSync(out).size, 'bytes');
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', '0.95', '-i', out, '-frames:v', '1', '-vf', 'scale=360:-1', path.join(shots, '07-export-frame.png')]);
 
 step('save and reopen project');
 const saved = await page.evaluate(() => {

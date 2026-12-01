@@ -5,6 +5,7 @@ import { clipEnd } from '../model/types';
 import { audibleTracks, findMedia, projectDuration, videoLayersAt } from '../model/ops';
 import { cachedImage, mediaUrl } from './media';
 import { clipAlpha, drawClip } from './compose';
+import { drawCaption, pageAt, projectPages } from './captions';
 import { getState, useStore } from '../store';
 
 /** Upcoming clips this many seconds ahead get their player made and parked on their first frame. */
@@ -303,6 +304,10 @@ class PlaybackEngine {
         if (slot && slot.el.readyState >= 2 && !slot.el.seeking) drawClip(ctx, slot.el, slot.el.videoWidth, slot.el.videoHeight, c, t, p.width, p.height, k);
         else this.needsDraw = true; // try again next frame
       }
+    }
+    if (p.captions?.enabled) {
+      const page = pageAt(projectPages(p), t);
+      if (page) drawCaption(ctx, page, p.captions.style, t, p.width, p.height, k);
     }
   }
 }

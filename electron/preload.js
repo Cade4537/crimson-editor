@@ -18,6 +18,13 @@ contextBridge.exposeInMainWorld('crimson', {
   onAnalyzed: on('media:analyzed'),
   pathForFile: (file) => webUtils.getPathForFile(file),
 
+  subsStatus: () => ipcRenderer.invoke('subs:status'),
+  downloadModel: (id) => ipcRenderer.invoke('subs:download', id),
+  transcribe: (opts) => ipcRenderer.invoke('subs:transcribe', opts),
+  cancelTranscribe: (mediaPath) => ipcRenderer.invoke('subs:cancel', mediaPath),
+  onSubsProgress: on('subs:progress'),
+  saveSrt: (text, name) => ipcRenderer.invoke('subs:save-srt', { text, name }),
+
   openProject: (file) => ipcRenderer.invoke('project:open', file),
   saveProject: (project, file, saveAs) => ipcRenderer.invoke('project:save', { project, file, saveAs }),
   autosave: (project) => ipcRenderer.invoke('project:autosave', project),

@@ -5,6 +5,7 @@ const path = require('path');
 const { Readable } = require('stream');
 const media = require('./media');
 const { runExport, cancelExport } = require('./export');
+const whisper = require('./whisper');
 
 const isDev = !app.isPackaged && process.argv.includes('--dev');
 const MEDIA_SCHEME = 'crimson-media';
@@ -198,6 +199,38 @@ ipcMain.handle('media:proxy', async (_e, info) => {
       send('media:proxy-progress', { path: info.path, fraction });
     }
   });
+});
+
+ipcMain.handle('subs:status', async () => ({ engine: !!whisper.binaryPath(), models: whisper.modelStatus(userData()) }));
+ipcMain.handle('subs:download', async (_e, id) => {
+  let last = 0;
+  await whisper.ensureModel(userData(), id, (fraction) => {
+    if (fraction - last >= 0.01 || fraction === 1) {
+      last = fraction;
+      send('subs:progress', { stage: 'download', fraction });
+    }
+  });
+  return true;
+});
+ipcMain.handle('subs:transcribe', async (_e, { mediaPath, model, language }) => {
+  if (!isAllowed(mediaPath)) throw new Error('File not imported');
+  let last = 0;
+  return whisper.transcribe({
+    mediaPath, model, language, userData: userData(),
+    onProgress: (fraction) => {
+      if (fraction - last >= 0.005 || fraction === 1) {
+        last = fraction;
+        send('subs:progress', { stage: 'transcribe', path: mediaPath, fraction });
+      }
+    },
+  });
+});
+ipcMain.handle('subs:cancel', async (_e, mediaPath) => whisper.cancelTranscribe(mediaPath));
+ipcMain.handle('subs:save-srt', async (_e, { text, name }) => {
+  const r = await dialog.showSaveDialog(win, { title: 'Save subtitles', defaultPath: path.join(app.getPath('videos'), `${name}.srt`), filters: [{ name: 'SubRip subtitles', extensions: ['srt'] }] });
+  if (r.canceled) return null;
+  fs.writeFileSync(r.filePath, text, 'utf8');
+  return r.filePath;
 });
 
 ipcMain.handle('media:relink', async (_e, oldPath) => {

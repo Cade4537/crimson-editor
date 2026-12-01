@@ -34,6 +34,7 @@ export default function TitleBar() {
       <button onClick={() => saveProject(false)}>Save</button>
       <button onClick={importDialog}>Import</button>
       <button onClick={() => set('dialog', 'deadspace')}>Dead space</button>
+      <button onClick={() => set('dialog', 'subtitles')}>Subtitles</button>
       <button onClick={() => set('dialog', 'export')}>Export</button>
       <button onClick={() => set('dialog', 'shortcuts')}>Shortcuts</button>
       <span className="project-name">

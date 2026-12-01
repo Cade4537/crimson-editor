@@ -9,6 +9,9 @@ import { cachedImage, loadPeaks, peaksReady } from '../lib/media';
 import { clamp, shortTime, snapToFrame } from '../lib/format';
 import { importPaths, splitAtPlayhead, deleteSelection, closeGapsOnSelectedTracks } from '../actions';
 import { MEDIA_DRAG_TYPE } from './MediaBin';
+import { projectPages } from '../lib/captions';
+
+const CAP_LANE_H = 27;
 
 const RULER_H = 28;
 const SNAP_PX = 8;
@@ -308,6 +311,8 @@ export default function Timeline() {
   const drag = useRef<Drag | null>(null);
 
   const duration = projectDuration(project);
+  const capPages = project.captions?.enabled ? projectPages(project) : [];
+  const showCaps = !!project.captions?.enabled;
   const contentW = Math.max(viewW, (duration + 30) * zoom);
   const selected = new Set(selection);
 
@@ -348,8 +353,9 @@ export default function Timeline() {
     const el = scrollRef.current;
     if (!el) return undefined;
     const r = el.getBoundingClientRect();
-    let y = clientY - r.top + el.scrollTop;
-    for (const t of getState().project.tracks) {
+    const p0 = getState().project;
+    let y = clientY - r.top + el.scrollTop - (p0.captions?.enabled ? CAP_LANE_H : 0);
+    for (const t of p0.tracks) {
       if (y < t.height) return t;
       y -= t.height;
     }
@@ -545,6 +551,7 @@ export default function Timeline() {
       <div className="tl-body">
         <div className="tl-heads">
           <div className="tl-heads-inner" ref={headsRef}>
+            {showCaps && <div className="tl-head caps" title="Subtitles (Ctrl+Shift+T)" onClick={() => st().set('dialog', 'subtitles')}>CC Subtitles</div>}
             {project.tracks.map((t) => (
               <TrackHead key={t.id} t={t} onlyOne={(t.kind === 'video' ? videoCount : audioCount) <= 1} />
             ))}
@@ -564,6 +571,22 @@ export default function Timeline() {
           <Ruler zoom={zoom} scrollX={scrollX} viewW={viewW} fps={project.fps} inPoint={inPoint} outPoint={outPoint} markers={project.markers} onScrub={scrub} />
           <div className="tl-scroll" ref={scrollRef}
             onScroll={(e) => { if (headsRef.current) headsRef.current.style.transform = `translateY(${-e.currentTarget.scrollTop}px)`; }}>
+            {showCaps && (
+              <div className="tl-caplane" onPointerDown={onEmptyDown}>
+                {capPages.map((pg, i) => {
+                  const x = px(pg.start);
+                  const w = (pg.end - pg.start) * zoom;
+                  if (x > viewW || x + w < 0) return null;
+                  return (
+                    <div key={i} className="tl-cap" style={{ left: x, width: Math.max(2, w - 1) }} title={pg.words.map((ww) => ww.w).join(' ')}
+                      onPointerDown={(e) => { e.stopPropagation(); getState().setPlayhead(pg.start); }}
+                      onDoubleClick={() => st().set('dialog', 'subtitles')}>
+                      {w > 24 ? pg.words.map((ww) => ww.w).join(' ') : ''}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             {project.tracks.map((t) => (
               <div key={t.id} className={`tl-track${t.locked ? ' locked' : ''}${dropTrack === t.id ? ' drop' : ''}`} style={{ height: t.height }}
                 onPointerDown={onEmptyDown}

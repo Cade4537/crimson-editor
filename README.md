@@ -9,6 +9,7 @@ A free, offline video editor for Windows, built for content creation: gameplay h
 - **Ripple trim:** dragging a clip edge pushes later clips instead of covering them (R to toggle, Alt flips it for one drag)
 - **Linked audio:** video and its sound move, trim, split and delete together (Ctrl+L to unlink)
 - **Dead space removal:** scans for quiet sections, highlights them for review, then removes them. Nothing is deleted from your files: drag any clip edge to bring removed footage back
+- **Subtitles:** free speech to text on your PC (no account, no limits), styled captions with the spoken word highlighted, editable lines, burned into exports or saved as .srt. Captions stay in sync through every edit
 - **Waveforms:** quiet sections shaded so dead space is visible before cutting
 - **Horizontal to vertical:** one click Full vertical (crop) or Blur fill for the whole project, or per clip
 - **Clip settings:** fit, fill or blur fill, scale, position, rotation, mirror, opacity, volume, fades
@@ -44,6 +45,10 @@ Layout:
 - `src/model/` project data model and every timeline edit (`ops.ts`)
 - `src/lib/` preview playback, compositing, shortcuts
 - `src/components/` the interface
+
+## Credits
+
+Subtitles use [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT) and OpenAI's Whisper models (MIT). Captions use the Montserrat font (SIL Open Font License, see `assets/fonts/OFL.txt`).
 
 ## License
 

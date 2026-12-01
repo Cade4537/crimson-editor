@@ -5,6 +5,7 @@ import { bridge } from '../lib/bridge';
 import type { ExportOptions } from '../lib/bridge';
 import { projectDuration } from '../model/ops';
 import { shortTime } from '../lib/format';
+import { projectPages } from '../lib/captions';
 
 interface Preset {
   id: string;
@@ -38,6 +39,8 @@ export default function ExportDialog() {
   const [progress, setProgress] = useState(0);
   const [message, setMessage] = useState('');
   const [done, setDone] = useState<string | null>(null);
+  const hasCaptions = !!project.captions?.enabled && projectPages(project).length > 0;
+  const [burnCaptions, setBurnCaptions] = useState(true);
   const hasInOut = inPoint != null || outPoint != null;
 
   useEffect(() => bridge().onExportProgress((p) => {
@@ -67,6 +70,7 @@ export default function ExportDialog() {
         outFile: out,
         range: [start, end],
         audioOnly,
+        captions: proj.captions?.enabled && burnCaptions ? { pages: projectPages(proj), style: proj.captions.style } : undefined,
         opts: { ...opts, bitrate: useBitrate ? bitrate : undefined },
       });
       setDone(r.outFile);
@@ -163,6 +167,11 @@ export default function ExportDialog() {
                 <input type="range" min={2000} max={80000} step={1000} value={bitrate} disabled={!useBitrate} onChange={(e) => setBitrate(Number(e.target.value))} />
               </div>
             </div>
+            {hasCaptions && (
+              <div className="field">
+                <label><span><input type="checkbox" checked={burnCaptions} onChange={(e) => setBurnCaptions(e.target.checked)} /> Burn subtitles into the video</span></label>
+              </div>
+            )}
             <div className="hint">If the GPU encoder is not available, Crimson Editor switches to the CPU automatically.</div>
           </>
         )}

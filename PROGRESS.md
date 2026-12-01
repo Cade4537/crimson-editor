@@ -1,6 +1,6 @@
 # Crimson Editor progress
 
-**Overall: 39%** (as of v0.2.0)
+**Overall: 45%** (as of v0.3.0)
 
 Each plan section has a weight for how much work it is. Its share of the total counts toward the percentage by how much of it is done.
 
@@ -8,10 +8,10 @@ Each plan section has a weight for how much work it is. Its share of the total c
 |---|---|---|---|
 | Media | 4 | 100% | |
 | Timeline and editing | 8 | 88% | Reverse and freeze frame still to do |
-| Media visualization | 5 | 55% | Beat detection, beat snapping, keyframe and speed curve markers, color labels still to do |
+| Media visualization | 5 | 60% | Beat detection, beat snapping, keyframe and speed curve markers, color labels still to do |
 | Dead space removal | 4 | 92% | Removed sections panel still to do |
 | Horizontal to vertical | 3 | 80% | Keyframed crop position still to do |
-| Subtitles (local AI) | 6 | 0% | |
+| Subtitles (local AI) | 6 | 90% | Runs on the CPU; GPU speedup and more animation styles still to do |
 | Keyframes and speed | 8 | 0% | |
 | Transitions | 6 | 0% | Fades only so far |
 | Masking and compositing | 5 | 0% | |
@@ -28,6 +28,9 @@ Each plan section has a weight for how much work it is. Its share of the total c
 | Look and distribution | 3 | 85% | Bundled AI models still to do |
 
 ## Release log
+
+### v0.3.0 (45%)
+Free local subtitles with whisper.cpp: pick a track, generate, and the words appear as a Subtitles lane on the timeline and in the preview. Speech models download once (142 MB fast or 466 MB accurate, English or any language). Captions are built from each clip's speech, so they stay in sync through trims, cuts and dead space removal. Styles: Bold pop, One word, Crimson and Classic presets, with size, height, words at a time, outline, colors, spoken word highlight, all caps and background box. Click any line to fix a word. Burn subtitles into exports or save an .srt file.
 
 ### v0.2.0 (39%)
 Ripple trim (on by default, R to toggle, hold Alt to flip for one drag): dragging a clip edge pushes later clips instead of covering them, so dead space can be pulled back without losing the next piece. Fast seek copies: long or heavy videos get a 540p preview copy in the background, so jumping anywhere in a multi hour recording shows the frame in well under a second (tested: about 0.9s average down to under 0.1s). Smoother playback across cuts: upcoming clips are parked on their first frame up to 8 seconds ahead, no extra seek when a clip starts, and the last frame stays on screen instead of flashing black.

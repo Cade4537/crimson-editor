@@ -12,6 +12,10 @@ on:
 permissions:
   contents: write
 
+env:
+  # whisper.cpp release bundled for subtitles
+  WHISPER_TAG: v1.9.6
+
 concurrency:
   group: release
   cancel-in-progress: false
@@ -25,9 +29,31 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg espeak-ng
       - run: npm ci
       - run: npm run typecheck
+
+      # Real speech to text test: build the same whisper.cpp version the app ships and
+      # download the speech model the app uses by default.
+      - name: Cache whisper
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/whisper
+          key: whisper-${{ env.WHISPER_TAG }}-base.en-linux
+      - name: Get whisper
+        shell: bash
+        run: |
+          W="$RUNNER_TEMP/whisper"
+          if [ ! -x "$W/whisper-cli" ]; then
+            git clone -q --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp "$RUNNER_TEMP/src"
+            cmake -S "$RUNNER_TEMP/src" -B "$RUNNER_TEMP/src/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_SDL2=OFF > /dev/null
+            cmake --build "$RUNNER_TEMP/src/build" -j4 --target whisper-cli > /dev/null
+            mkdir -p "$W/ud/models"
+            cp "$RUNNER_TEMP/src/build/bin/whisper-cli" "$W/"
+            curl -sSfL -o "$W/ud/models/ggml-base.en.bin" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
+          fi
+          echo "CRIMSON_WHISPER=$W/whisper-cli" >> "$GITHUB_ENV"
+          echo "CRIMSON_WHISPER_UD=$W/ud" >> "$GITHUB_ENV"
       - run: npm test
 
   release:
@@ -63,6 +89,30 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      # The subtitle engine: whisper.cpp's official Windows build (with OpenBLAS for speed).
+      # If that download is missing for this version, build it from source instead.
+      - name: Get subtitle engine
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p vendor/whisper "$RUNNER_TEMP/wz"
+          if gh release download "$WHISPER_TAG" --repo ggml-org/whisper.cpp --pattern whisper-blas-bin-x64.zip --dir "$RUNNER_TEMP/wz"; then
+            7z x -y -o"$RUNNER_TEMP/wz/x" "$RUNNER_TEMP/wz/whisper-blas-bin-x64.zip" > /dev/null
+            sha256sum "$RUNNER_TEMP/wz/whisper-blas-bin-x64.zip"
+            cli=$(find "$RUNNER_TEMP/wz/x" -name whisper-cli.exe | head -1)
+            cp "$(dirname "$cli")"/*.exe "$(dirname "$cli")"/*.dll vendor/whisper/
+          else
+            git clone -q --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp "$RUNNER_TEMP/src"
+            cmake -S "$RUNNER_TEMP/src" -B "$RUNNER_TEMP/src/build" -DBUILD_SHARED_LIBS=OFF -DWHISPER_SDL2=OFF
+            cmake --build "$RUNNER_TEMP/src/build" --config Release -j4 --target whisper-cli
+            cp "$RUNNER_TEMP/src/build/bin/Release/whisper-cli.exe" vendor/whisper/
+          fi
+          ls -la vendor/whisper
+          vendor/whisper/whisper-cli.exe --help > /dev/null 2>&1 || { echo "whisper-cli does not start"; exit 1; }
+          # Burned in captions need FFmpeg's subtitles filter (libass).
+          node_modules/ffmpeg-static/ffmpeg.exe -hide_banner -filters | grep -q " subtitles " || { echo "bundled ffmpeg has no subtitles filter"; exit 1; }
 
       - name: Build
         env:

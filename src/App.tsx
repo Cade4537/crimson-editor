@@ -12,6 +12,7 @@ import ExportDialog from './components/ExportDialog';
 import DeadSpaceDialog from './components/DeadSpaceDialog';
 import NewProjectDialog from './components/NewProjectDialog';
 import ShortcutsDialog from './components/ShortcutsDialog';
+import SubtitlesDialog from './components/SubtitlesDialog';
 import Toasts from './components/Toasts';
 
 const AUTOSAVE_MS = 60_000;
@@ -85,6 +86,7 @@ export default function App() {
       {dialog === 'deadspace' && <DeadSpaceDialog />}
       {dialog === 'new' && <NewProjectDialog />}
       {dialog === 'shortcuts' && <ShortcutsDialog />}
+      {dialog === 'subtitles' && <SubtitlesDialog />}
       <Toasts />
     </div>
   );

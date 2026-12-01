@@ -3,3 +3,4 @@ dist/
 renderer-dist/
 *.log
 .DS_Store
+vendor/

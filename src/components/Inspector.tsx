@@ -5,7 +5,7 @@ import { findMedia, findTrack, withLinked } from '../model/ops';
 import { timecode } from '../lib/format';
 
 /** Slider whose whole drag counts as one undo step. */
-function Slider(props: {
+export function Slider(props: {
   label: string;
   value: number;
   min: number;

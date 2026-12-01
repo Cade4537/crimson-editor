@@ -7,7 +7,7 @@ import { newProject, projectDuration } from './model/ops';
 const HISTORY_LIMIT = 300;
 
 export type Tool = 'select' | 'razor';
-export type Dialog = null | 'export' | 'deadspace' | 'new' | 'shortcuts';
+export type Dialog = null | 'export' | 'deadspace' | 'new' | 'shortcuts' | 'subtitles';
 
 export interface Toast {
   id: number;

@@ -67,6 +67,7 @@ export const commands: Command[] = [
   { id: 'new', label: 'New project', group: 'Project', key: 'Ctrl+N', run: () => s().set('dialog', 'new') },
   { id: 'export', label: 'Export', group: 'Project', key: 'Ctrl+E', run: () => s().set('dialog', 'export') },
   { id: 'deadspace', label: 'Remove dead space', group: 'Project', key: 'Ctrl+Shift+D', run: () => s().set('dialog', 'deadspace') },
+  { id: 'subtitles', label: 'Subtitles', group: 'Project', key: 'Ctrl+Shift+T', run: () => s().set('dialog', 'subtitles') },
   { id: 'shortcuts', label: 'Keyboard shortcuts', group: 'Project', key: 'Ctrl+/', run: () => s().set('dialog', 'shortcuts') },
 ];
 

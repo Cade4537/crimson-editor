@@ -1,5 +1,6 @@
 // Types for the functions the preload script exposes as window.crimson.
-import type { Filmstrip, MediaItem, Project } from '../model/types';
+import type { CaptionStyle, Filmstrip, MediaItem, Project, Transcript } from '../model/types';
+import type { CaptionPage } from './captions';
 
 export type ProbeInfo = Omit<MediaItem, 'id' | 'thumb' | 'filmstrip' | 'peaks' | 'missing' | 'proxy'>;
 export type ProbeResult = { ok: true; info: ProbeInfo } | { ok: false; path: string; error: string };
@@ -16,8 +17,21 @@ export interface ExportOptions {
   quality: 'high' | 'medium' | 'small';
   bitrate?: number;
 }
+export interface SpeechModel {
+  id: string;
+  label: string;
+  sizeMB: number;
+  english: boolean;
+  downloaded: boolean;
+}
+export interface SubsProgress {
+  stage: 'download' | 'transcribe';
+  path?: string;
+  fraction: number;
+}
 export interface ExportJob {
   project: Project;
+  captions?: { pages: CaptionPage[]; style: CaptionStyle };
   outFile: string;
   range: [number, number];
   audioOnly: boolean;
@@ -47,6 +61,13 @@ export interface CrimsonBridge {
   detectSilence(opts: { path: string; start: number; duration: number; noiseDb: number; minSilence: number }): Promise<[number, number][]>;
   onAnalyzed(fn: (u: AnalyzeUpdate) => void): Unsub;
   pathForFile(file: File): string;
+
+  subsStatus(): Promise<{ engine: boolean; models: SpeechModel[] }>;
+  downloadModel(id: string): Promise<boolean>;
+  transcribe(opts: { mediaPath: string; model: string; language?: string }): Promise<Transcript>;
+  cancelTranscribe(mediaPath: string): Promise<boolean>;
+  onSubsProgress(fn: (p: SubsProgress) => void): Unsub;
+  saveSrt(text: string, name: string): Promise<string | null>;
 
   openProject(file?: string): Promise<{ path: string; project: Project } | null>;
   saveProject(project: Project, file?: string | null, saveAs?: boolean): Promise<string | null>;
