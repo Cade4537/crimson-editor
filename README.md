@@ -20,7 +20,7 @@ The full plan is in the Crimson Editor Plan doc.
 
 ## Getting it
 
-Every push builds a Windows installer and a portable exe. Open the latest run on the **Actions** tab and download them from **Artifacts**. Versions without `-dev` are also published to **Releases** and update automatically.
+Download the installer or portable exe from **Releases**. Installed copies update automatically: each new version pushed to GitHub is built and published on its own, the same way as Crimson Vault.
 
 Windows shows a SmartScreen warning the first time because the exe is not code signed: click **More info**, then **Run anyway**.
 

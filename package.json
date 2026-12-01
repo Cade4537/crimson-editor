@@ -1,7 +1,7 @@
 {
   "name": "crimson-editor",
   "productName": "Crimson Editor",
-  "version": "0.1.0-dev",
+  "version": "0.1.0",
   "description": "A free, offline video editor for content creation",
   "author": "Caden",
   "license": "GPL-3.0-or-later",

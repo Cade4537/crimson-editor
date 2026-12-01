@@ -1,7 +1,7 @@
-# Tests and builds Crimson Editor on every push.
-# Every build's installer and portable exe can be downloaded from the run's Artifacts.
-# A version without "-dev" (for example 1.0.0) that is not released yet is also published to
-# GitHub Releases, and installed copies update to it on their own.
+# Builds and publishes Crimson Editor by itself whenever a new version reaches GitHub.
+# Push with a new "version" in package.json and this tests the app, makes the installer and
+# portable exe, uploads them to Releases, and every installed copy updates on its own.
+# Pushes that keep the same version (like README changes) are tested and built but not released.
 name: Release
 
 on:
@@ -48,10 +48,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           v="${{ steps.v.outputs.version }}"
-          if [[ "$v" == *-* ]]; then
-            echo "Version $v is a development build. Building without publishing."
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          elif gh release view "v$v" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          if gh release view "v$v" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             echo "Version $v is already released. Building without publishing."
             echo "publish=false" >> "$GITHUB_OUTPUT"
           else
