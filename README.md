@@ -16,7 +16,7 @@ A free, offline video editor for Windows, built for content creation: gameplay h
 - **Projects:** save and open `.crimson` files, autosave and crash recovery, full undo and redo
 - **Shortcuts:** every command has a key, and every key can be changed (Ctrl+/)
 
-The full plan is in the Crimson Editor Plan doc.
+The full plan is in the Crimson Editor Plan doc. Progress toward it is tracked in [PROGRESS.md](PROGRESS.md).
 
 ## Getting it
 
