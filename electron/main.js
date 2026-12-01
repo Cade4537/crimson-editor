@@ -1,0 +1,325 @@
+// Crimson Editor main process: window, file access, media jobs, export and updates.
+const { app, BrowserWindow, ipcMain, dialog, protocol, shell, Menu } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const { Readable } = require('stream');
+const media = require('./media');
+const { runExport, cancelExport } = require('./export');
+
+const isDev = !app.isPackaged && process.argv.includes('--dev');
+const MEDIA_SCHEME = 'crimson-media';
+const MEDIA_EXT = /\.(mp4|mov|mkv|webm|avi|m4v|ts|flv|wmv|mp3|wav|m4a|aac|flac|ogg|opus|png|jpe?g|webp|bmp|gif|tiff?)$/i;
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } },
+]);
+
+let win = null;
+let dirty = false;
+let pendingOpen = process.argv.find((a) => a.toLowerCase().endsWith('.crimson')) || null;
+
+const userData = () => app.getPath('userData');
+const cacheRoot = () => path.join(userData(), 'cache');
+const settingsFile = () => path.join(userData(), 'settings.json');
+const autosaveFile = () => path.join(userData(), 'autosave.crimson');
+
+function readSettings() {
+  try {
+    return JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
+  } catch {
+    return { recent: [] };
+  }
+}
+function writeSettings(s) {
+  fs.mkdirSync(userData(), { recursive: true });
+  fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2));
+}
+function addRecent(file) {
+  const s = readSettings();
+  s.recent = [file, ...(s.recent || []).filter((f) => f !== file)].slice(0, 12);
+  writeSettings(s);
+}
+
+// Only files the user picked (and our own cache) can be read through the media protocol.
+const allowed = new Set();
+function allow(file) {
+  allowed.add(path.resolve(file));
+}
+function isAllowed(file) {
+  const abs = path.resolve(file);
+  return allowed.has(abs) || abs.startsWith(path.resolve(cacheRoot()) + path.sep);
+}
+
+function mimeFor(file) {
+  const ext = path.extname(file).toLowerCase();
+  return ({
+    '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska',
+    '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.flac': 'audio/flac', '.ogg': 'audio/ogg', '.opus': 'audio/ogg',
+    '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp',
+    '.json': 'application/json',
+  })[ext] || 'application/octet-stream';
+}
+
+function registerMediaProtocol() {
+  protocol.handle(MEDIA_SCHEME, async (request) => {
+    const url = new URL(request.url);
+    const file = decodeURIComponent(url.pathname.slice(1));
+    if (!isAllowed(file) || !fs.existsSync(file)) return new Response('Not found', { status: 404 });
+    const size = fs.statSync(file).size;
+    const headers = { 'Content-Type': mimeFor(file), 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*' };
+    const range = request.headers.get('range');
+    if (range) {
+      const m = range.match(/bytes=(\d*)-(\d*)/);
+      let start = m && m[1] ? Number(m[1]) : 0;
+      let end = m && m[2] ? Number(m[2]) : size - 1;
+      if (m && !m[1] && m[2]) {
+        start = Math.max(0, size - Number(m[2]));
+        end = size - 1;
+      }
+      end = Math.min(end, size - 1);
+      if (start > end || start >= size) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+      const stream = Readable.toWeb(fs.createReadStream(file, { start, end }));
+      return new Response(stream, { status: 206, headers: { ...headers, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${size}` } });
+    }
+    return new Response(Readable.toWeb(fs.createReadStream(file)), { status: 200, headers: { ...headers, 'Content-Length': String(size) } });
+  });
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1600,
+    height: 940,
+    minWidth: 1100,
+    minHeight: 680,
+    backgroundColor: '#0a0a0b',
+    title: 'Crimson Editor',
+    icon: path.join(__dirname, '..', 'assets', 'icon.png'),
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#0a0a0b', symbolColor: '#e8e8ea', height: 36 },
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+      additionalArguments: process.env.CRIMSON_TEST === '1' ? ['--crimson-test'] : [],
+    },
+  });
+  Menu.setApplicationMenu(null);
+  win.once('ready-to-show', () => win.show());
+  if (isDev) win.loadURL('http://localhost:5173');
+  else win.loadFile(path.join(__dirname, '..', 'renderer-dist', 'index.html'));
+
+  // Links never open inside the editor window.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+
+  win.on('close', (e) => {
+    if (!dirty) return;
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      buttons: ['Save', "Don't save", 'Cancel'],
+      defaultId: 0,
+      cancelId: 2,
+      message: 'Save changes to this project before closing?',
+    });
+    if (choice === 2) e.preventDefault();
+    else if (choice === 0) {
+      e.preventDefault();
+      win.webContents.send('app:save-and-close');
+    }
+  });
+}
+
+function send(channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+function readProject(file) {
+  const json = fs.readFileSync(file, 'utf8');
+  const project = JSON.parse(json);
+  for (const m of project.media || []) {
+    allow(m.path);
+    m.missing = !fs.existsSync(m.path);
+  }
+  addRecent(file);
+  return { path: file, project };
+}
+
+// ---------- IPC ----------
+
+ipcMain.handle('media:pick', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Import media',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Media', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }, { name: 'All files', extensions: ['*'] }],
+  });
+  return r.canceled ? [] : r.filePaths;
+});
+
+ipcMain.handle('media:probe', async (_e, files) => {
+  const results = [];
+  for (const f of files) {
+    try {
+      if (!fs.statSync(f).isFile()) throw new Error('Not a file');
+      if (!MEDIA_EXT.test(f)) throw new Error('Unsupported file type');
+      const info = await media.probe(f);
+      allow(f);
+      results.push({ ok: true, info });
+    } catch (err) {
+      results.push({ ok: false, path: f, error: err.message });
+    }
+  }
+  return results;
+});
+
+ipcMain.handle('media:analyze', async (_e, info) => {
+  if (!isAllowed(info.path)) throw new Error('File not imported');
+  await media.analyze(info, cacheRoot(), (update) => send('media:analyzed', { path: info.path, ...update }));
+  return true;
+});
+
+ipcMain.handle('media:relink', async (_e, oldPath) => {
+  const r = await dialog.showOpenDialog(win, { title: `Find ${path.basename(oldPath)}`, properties: ['openFile'], defaultPath: path.dirname(oldPath) });
+  if (r.canceled) return null;
+  const info = await media.probe(r.filePaths[0]);
+  allow(info.path);
+  return info;
+});
+
+ipcMain.handle('media:silence', async (_e, opts) => {
+  if (!isAllowed(opts.path)) throw new Error('File not imported');
+  return media.detectSilence(opts);
+});
+
+ipcMain.handle('project:open', async (_e, file) => {
+  if (!file) {
+    const r = await dialog.showOpenDialog(win, { title: 'Open project', properties: ['openFile'], filters: [{ name: 'Crimson Editor project', extensions: ['crimson'] }] });
+    if (r.canceled) return null;
+    file = r.filePaths[0];
+  }
+  return readProject(file);
+});
+
+ipcMain.handle('project:save', async (_e, { project, file, saveAs }) => {
+  if (!file || saveAs) {
+    const r = await dialog.showSaveDialog(win, {
+      title: 'Save project',
+      defaultPath: file || path.join(app.getPath('videos'), `${project.name || 'Untitled'}.crimson`),
+      filters: [{ name: 'Crimson Editor project', extensions: ['crimson'] }],
+    });
+    if (r.canceled) return null;
+    file = r.filePath;
+  }
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(project, null, 1));
+  fs.renameSync(tmp, file);
+  addRecent(file);
+  return file;
+});
+
+ipcMain.handle('project:autosave', async (_e, project) => {
+  fs.mkdirSync(userData(), { recursive: true });
+  fs.writeFileSync(autosaveFile(), JSON.stringify(project));
+  return true;
+});
+
+ipcMain.handle('project:recover', async () => {
+  if (!fs.existsSync(autosaveFile())) return null;
+  try {
+    const project = JSON.parse(fs.readFileSync(autosaveFile(), 'utf8'));
+    for (const m of project.media || []) {
+      allow(m.path);
+      m.missing = !fs.existsSync(m.path);
+    }
+    return project;
+  } catch {
+    return null;
+  }
+});
+
+ipcMain.handle('project:clear-autosave', async () => {
+  fs.rmSync(autosaveFile(), { force: true });
+  return true;
+});
+
+ipcMain.handle('project:recent', async () => (readSettings().recent || []).filter((f) => fs.existsSync(f)));
+ipcMain.handle('project:pending-open', async () => {
+  const f = pendingOpen;
+  pendingOpen = null;
+  return f && fs.existsSync(f) ? readProject(f) : null;
+});
+ipcMain.on('project:dirty', (_e, value) => {
+  dirty = !!value;
+});
+ipcMain.on('app:close-now', () => {
+  dirty = false;
+  if (win) win.close();
+});
+
+ipcMain.handle('settings:get', async () => readSettings());
+ipcMain.handle('settings:set', async (_e, patch) => {
+  const s = { ...readSettings(), ...patch };
+  writeSettings(s);
+  return s;
+});
+
+ipcMain.handle('export:pick', async (_e, { name, audioOnly }) => {
+  const filters = audioOnly
+    ? [{ name: 'MP3', extensions: ['mp3'] }, { name: 'WAV', extensions: ['wav'] }, { name: 'AAC', extensions: ['m4a'] }]
+    : [{ name: 'MP4 video', extensions: ['mp4'] }, { name: 'MOV video', extensions: ['mov'] }, { name: 'MKV video', extensions: ['mkv'] }];
+  const r = await dialog.showSaveDialog(win, { title: 'Export', defaultPath: path.join(app.getPath('videos'), `${name}.${filters[0].extensions[0]}`), filters });
+  return r.canceled ? null : r.filePath;
+});
+
+ipcMain.handle('export:start', async (_e, job) => {
+  for (const m of job.project.media) if (!isAllowed(m.path)) throw new Error(`Media not imported: ${m.name}`);
+  return runExport(job, (p) => send('export:progress', p));
+});
+ipcMain.handle('export:cancel', async () => cancelExport());
+ipcMain.handle('shell:show', async (_e, file) => {
+  if (isAllowed(file) || fs.existsSync(file)) shell.showItemInFolder(file);
+});
+ipcMain.handle('app:version', async () => app.getVersion());
+
+// ---------- app lifecycle ----------
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', (_e, argv) => {
+    const file = argv.find((a) => a.toLowerCase().endsWith('.crimson'));
+    if (win) {
+      if (win.isMinimized()) win.restore();
+      win.focus();
+      if (file && fs.existsSync(file)) send('project:open-file', readProject(file));
+    }
+  });
+
+  app.whenReady().then(() => {
+    registerMediaProtocol();
+    createWindow();
+    if (app.isPackaged) {
+      try {
+        const { autoUpdater } = require('electron-updater');
+        autoUpdater.autoDownload = true;
+        autoUpdater.on('update-downloaded', (info) => send('app:update-ready', info.version));
+        autoUpdater.checkForUpdates().catch(() => {});
+      } catch {
+        // updates are optional
+      }
+    }
+  });
+
+  app.on('window-all-closed', () => app.quit());
+}
+
+ipcMain.handle('app:install-update', async () => {
+  const { autoUpdater } = require('electron-updater');
+  dirty = false;
+  autoUpdater.quitAndInstall();
+});

@@ -1,0 +1,329 @@
+// Commands used by buttons, menus and keyboard shortcuts.
+import { bridge } from './lib/bridge';
+import type { ProbeInfo } from './lib/bridge';
+import { getState } from './store';
+import {
+  closeGaps, deleteClips, findClip, findMedia, linkClips, moveClips, newProject, pasteClips, placeMedia,
+  projectDuration, rippleRemoveRanges, splitAt, tracksOfKind, uid, unlinkClips, withLinked,
+} from './model/ops';
+import type { MediaItem, Project } from './model/types';
+import { clipEnd } from './model/types';
+import { engine } from './lib/playback';
+import { clamp, snapToFrame } from './lib/format';
+
+// ---------- media ----------
+
+let analyzeListener: (() => void) | null = null;
+export function listenForAnalysis() {
+  if (analyzeListener) return;
+  analyzeListener = bridge().onAnalyzed((u) => {
+    const s = getState();
+    if (u.error) {
+      console.warn(u.error);
+      return;
+    }
+    const patch: Partial<MediaItem> = {};
+    if (u.thumb) patch.thumb = u.thumb;
+    if (u.filmstrip) patch.filmstrip = u.filmstrip;
+    if (u.peaks) patch.peaks = u.peaks;
+    s.patchMedia((m) => m.path === u.path, patch);
+  });
+}
+
+function analyze(info: ProbeInfo) {
+  const s = getState();
+  s.set('analyzing', { ...s.analyzing, [info.path]: true });
+  bridge()
+    .analyze(info)
+    .catch((e) => getState().toast(`Could not prepare ${info.name}: ${e.message}`, 'error'))
+    .finally(() => {
+      const a = { ...getState().analyzing };
+      delete a[info.path];
+      getState().set('analyzing', a);
+    });
+}
+
+/** Import files. If a drop target is given, the media is placed on the timeline too. */
+export async function importPaths(paths: string[], drop?: { trackId: string; time: number }) {
+  if (!paths.length) return;
+  const results = await bridge().probe(paths);
+  const added: MediaItem[] = [];
+  const s = getState();
+  for (const r of results) {
+    if (!r.ok) {
+      s.toast(`${r.path.split(/[\\/]/).pop()}: ${r.error}`, 'error');
+      continue;
+    }
+    const existing = s.project.media.find((m) => m.path === r.info.path);
+    if (existing) {
+      added.push(existing);
+      continue;
+    }
+    added.push({ ...r.info, id: uid('med') });
+  }
+  if (!added.length) return;
+  const fresh = added.filter((m) => !s.project.media.some((x) => x.id === m.id));
+  // First import into an empty project: match the project to the footage.
+  const firstVideo = fresh.find((m) => m.kind === 'video');
+  const adoptFormat = s.project.media.length === 0 && s.project.clips.length === 0 && firstVideo && !s.filePath;
+  s.edit((p) => {
+    p.media.push(...fresh);
+    if (adoptFormat && firstVideo) {
+      p.width = firstVideo.width;
+      p.height = firstVideo.height;
+      p.fps = Math.round(firstVideo.fps) || p.fps;
+    }
+    if (drop) {
+      let t = drop.time;
+      for (const m of added) {
+        const ids = placeMedia(p, m, drop.trackId, t);
+        const c = ids.length ? p.clips.find((x) => x.id === ids[0]) : undefined;
+        if (c) t = clipEnd(c);
+      }
+    }
+  });
+  for (const m of fresh) analyze(m);
+}
+
+export async function importDialog() {
+  importPaths(await bridge().pickMedia());
+}
+
+export async function relinkMedia(mediaId: string) {
+  const s = getState();
+  const m = findMedia(s.project, mediaId);
+  if (!m) return;
+  const info = await bridge().relink(m.path);
+  if (!info) return;
+  s.edit((p) => {
+    const x = findMedia(p, mediaId);
+    if (x) Object.assign(x, { path: info.path, name: info.name, missing: false, thumb: undefined, filmstrip: undefined, peaks: undefined });
+  });
+  analyze(info);
+}
+
+export function reanalyzeAll(p: Project) {
+  for (const m of p.media) if (!m.missing && (!m.thumb || (m.hasAudio && !m.peaks))) analyze(m);
+}
+
+/** Add media at the playhead on the lowest video track (or first audio track). */
+export function insertMediaAtPlayhead(mediaId: string) {
+  const s = getState();
+  const m = findMedia(s.project, mediaId);
+  if (!m) return;
+  const track = m.kind === 'audio' ? tracksOfKind(s.project, 'audio')[0] : tracksOfKind(s.project, 'video').slice(-1)[0];
+  if (!track) return;
+  s.edit((p) => {
+    const ids = placeMedia(p, findMedia(p, mediaId)!, track.id, s.playhead);
+    s.set('selection', ids);
+  });
+}
+
+export function removeMedia(mediaId: string) {
+  getState().edit((p) => {
+    p.clips = p.clips.filter((c) => c.mediaId !== mediaId);
+    p.media = p.media.filter((m) => m.id !== mediaId);
+  });
+}
+
+// ---------- project ----------
+
+export function newProjectWith(opts: { name: string; width: number; height: number; fps: number }) {
+  const s = getState();
+  if (s.dirty && !confirm('Discard unsaved changes?')) return;
+  engine.pause();
+  s.loadProject(newProject(opts), null);
+  bridge().clearAutosave();
+}
+
+export async function openProject(file?: string) {
+  const s = getState();
+  if (s.dirty && !confirm('Discard unsaved changes?')) return;
+  try {
+    const r = await bridge().openProject(file);
+    if (!r) return;
+    loadOpened(r.project, r.path);
+  } catch (e) {
+    s.toast(`Could not open project: ${(e as Error).message}`, 'error');
+  }
+}
+
+export function loadOpened(project: Project, path: string | null) {
+  const s = getState();
+  engine.pause();
+  s.loadProject(project, path);
+  const missing = project.media.filter((m) => m.missing).length;
+  if (missing) s.toast(`${missing} media file${missing > 1 ? 's are' : ' is'} missing. Right click them in the media bin to relink.`, 'error');
+  reanalyzeAll(project);
+}
+
+export async function saveProject(saveAs = false): Promise<boolean> {
+  const s = getState();
+  try {
+    const project = { ...s.project, name: s.project.name };
+    const file = await bridge().saveProject(project, s.filePath, saveAs);
+    if (!file) return false;
+    const name = file.split(/[\\/]/).pop()!.replace(/\.crimson$/i, '');
+    s.edit((p) => {
+      p.name = name;
+    });
+    s.markSaved(file);
+    bridge().clearAutosave();
+    s.toast('Project saved', 'success');
+    return true;
+  } catch (e) {
+    s.toast(`Save failed: ${(e as Error).message}`, 'error');
+    return false;
+  }
+}
+
+// ---------- editing ----------
+
+const sel = () => getState().selection;
+
+export function splitAtPlayhead() {
+  const s = getState();
+  const ids = sel().length ? sel() : undefined;
+  s.edit((p) => {
+    splitAt(p, snapToFrame(s.playhead, p.fps), ids);
+  });
+}
+
+export function deleteSelection(ripple: boolean) {
+  const ids = sel();
+  if (!ids.length) return;
+  getState().edit((p) => deleteClips(p, ids, ripple));
+  getState().set('selection', []);
+}
+
+export function selectAll() {
+  const s = getState();
+  s.set('selection', s.project.clips.map((c) => c.id));
+}
+
+export function copySelection(cut = false) {
+  const s = getState();
+  const ids = withLinked(s.project, sel());
+  s.set('clipboard', s.project.clips.filter((c) => ids.has(c.id)).map((c) => ({ ...c })));
+  if (cut) deleteSelection(false);
+}
+
+export function paste() {
+  const s = getState();
+  if (!s.clipboard.length) return;
+  let ids: string[] = [];
+  s.edit((p) => {
+    ids = pasteClips(p, s.clipboard, s.playhead);
+  });
+  s.set('selection', ids);
+}
+
+export function duplicateSelection() {
+  const s = getState();
+  const ids = withLinked(s.project, sel());
+  const clips = s.project.clips.filter((c) => ids.has(c.id));
+  if (!clips.length) return;
+  const end = Math.max(...clips.map(clipEnd));
+  let fresh: string[] = [];
+  s.edit((p) => {
+    fresh = pasteClips(p, clips, end);
+  });
+  s.set('selection', fresh);
+}
+
+export function nudgeSelection(frames: number) {
+  const s = getState();
+  if (!sel().length) return;
+  s.edit((p) => moveClips(p, sel(), frames / p.fps));
+}
+
+export function toggleLink() {
+  const s = getState();
+  const ids = sel();
+  if (!ids.length) return;
+  const linked = ids.some((id) => findClip(s.project, id)?.linkId);
+  s.edit((p) => (linked ? unlinkClips(p, ids) : linkClips(p, ids)));
+}
+
+export function closeGapsOnSelectedTracks() {
+  const s = getState();
+  const tracks = new Set(sel().map((id) => findClip(s.project, id)?.trackId).filter(Boolean) as string[]);
+  if (!tracks.size) for (const t of s.project.tracks) tracks.add(t.id);
+  s.edit((p) => {
+    for (const t of tracks) closeGaps(p, t);
+  });
+}
+
+// ---------- playhead ----------
+
+export function stepFrames(n: number) {
+  const s = getState();
+  engine.pause();
+  s.setPlayhead(clamp(snapToFrame(s.playhead, s.project.fps) + n / s.project.fps, 0, projectDuration(s.project)));
+}
+
+export function jumpToEdit(dir: 1 | -1) {
+  const s = getState();
+  const pts = [0, ...s.project.clips.flatMap((c) => [c.start, clipEnd(c)]), ...s.project.markers.map((m) => m.time)].sort((a, b) => a - b);
+  const t = s.playhead;
+  const next = dir > 0 ? pts.find((p) => p > t + 1e-3) : [...pts].reverse().find((p) => p < t - 1e-3);
+  if (next != null) s.setPlayhead(next);
+}
+
+export function shuttle(dir: 'j' | 'k' | 'l') {
+  const s = getState();
+  if (dir === 'k') return engine.pause();
+  const cur = s.playing ? engine.rate : 0;
+  if (dir === 'l') engine.play(cur >= 1 ? Math.min(cur * 2, 8) : 1);
+  else engine.play(cur <= -1 ? Math.max(cur * 2, -8) : -1);
+}
+
+export function addMarker() {
+  const s = getState();
+  s.edit((p) => {
+    p.markers.push({ id: uid('mrk'), time: s.playhead, label: `Marker ${p.markers.length + 1}`, color: '#e11d2e' });
+  });
+}
+
+// ---------- dead space ----------
+
+export interface DeadSpaceOptions {
+  noiseDb: number;
+  minSilence: number;
+  padding: number;
+  /** Track whose audio decides what is quiet. */
+  trackId: string;
+  /** Tracks that get cut. */
+  cutTracks: string[];
+}
+
+/** Find quiet ranges on the timeline (not yet removed). */
+export async function findDeadSpace(o: DeadSpaceOptions): Promise<[number, number][]> {
+  const s = getState();
+  const p = s.project;
+  const ranges: [number, number][] = [];
+  const clips = p.clips.filter((c) => c.trackId === o.trackId).sort((a, b) => a.start - b.start);
+  for (const c of clips) {
+    const m = findMedia(p, c.mediaId);
+    if (!m || !m.hasAudio || m.missing) continue;
+    const quiet = await bridge().detectSilence({ path: m.path, start: c.in, duration: c.out - c.in, noiseDb: o.noiseDb, minSilence: o.minSilence });
+    for (const [qs, qe] of quiet) {
+      // convert source time to timeline time and keep padding around the sound
+      const s0 = c.start + (qs - c.in) + o.padding;
+      const e0 = c.start + (qe - c.in) - o.padding;
+      const s1 = Math.max(s0, c.start);
+      const e1 = Math.min(e0, clipEnd(c));
+      if (e1 - s1 >= 1 / p.fps) ranges.push([snapToFrame(s1, p.fps), snapToFrame(e1, p.fps)]);
+    }
+  }
+  return ranges;
+}
+
+export function removeDeadSpace(ranges: [number, number][], cutTracks: string[]) {
+  const s = getState();
+  let removed = 0;
+  s.edit((p) => {
+    removed = rippleRemoveRanges(p, ranges, new Set(cutTracks));
+  });
+  s.toast(`Removed ${removed.toFixed(1)}s of dead space. Drag clip edges to bring any of it back.`, 'success');
+}

@@ -1,0 +1,44 @@
+// The only bridge between the editor UI and the system. The UI gets these functions and nothing else.
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+const on = (channel) => (fn) => {
+  const listener = (_e, payload) => fn(payload);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+};
+
+contextBridge.exposeInMainWorld('crimson', {
+  pickMedia: () => ipcRenderer.invoke('media:pick'),
+  probe: (paths) => ipcRenderer.invoke('media:probe', paths),
+  analyze: (info) => ipcRenderer.invoke('media:analyze', info),
+  relink: (oldPath) => ipcRenderer.invoke('media:relink', oldPath),
+  detectSilence: (opts) => ipcRenderer.invoke('media:silence', opts),
+  onAnalyzed: on('media:analyzed'),
+  pathForFile: (file) => webUtils.getPathForFile(file),
+
+  openProject: (file) => ipcRenderer.invoke('project:open', file),
+  saveProject: (project, file, saveAs) => ipcRenderer.invoke('project:save', { project, file, saveAs }),
+  autosave: (project) => ipcRenderer.invoke('project:autosave', project),
+  recover: () => ipcRenderer.invoke('project:recover'),
+  clearAutosave: () => ipcRenderer.invoke('project:clear-autosave'),
+  recentProjects: () => ipcRenderer.invoke('project:recent'),
+  pendingOpen: () => ipcRenderer.invoke('project:pending-open'),
+  setDirty: (v) => ipcRenderer.send('project:dirty', v),
+  onOpenFile: on('project:open-file'),
+  onSaveAndClose: on('app:save-and-close'),
+  closeNow: () => ipcRenderer.send('app:close-now'),
+
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+
+  pickExportPath: (name, audioOnly) => ipcRenderer.invoke('export:pick', { name, audioOnly }),
+  startExport: (job) => ipcRenderer.invoke('export:start', job),
+  cancelExport: () => ipcRenderer.invoke('export:cancel'),
+  onExportProgress: on('export:progress'),
+  showInFolder: (file) => ipcRenderer.invoke('shell:show', file),
+
+  testMode: process.argv.includes('--crimson-test'),
+  version: () => ipcRenderer.invoke('app:version'),
+  onUpdateReady: on('app:update-ready'),
+  installUpdate: () => ipcRenderer.invoke('app:install-update'),
+});

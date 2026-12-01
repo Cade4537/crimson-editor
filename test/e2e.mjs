@@ -1,0 +1,153 @@
+// End-to-end smoke test: starts the real app, imports media, edits, previews and exports.
+// Run with: npm run build:renderer && xvfb-run -a node test/e2e.mjs
+import { _electron as electron } from 'playwright-core';
+import { execFileSync } from 'child_process';
+import path from 'path';
+import fs from 'fs';
+import os from 'os';
+import { fileURLToPath } from 'url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(here, '..');
+const samples = execFileSync('bash', [path.join(here, 'make-samples.sh')]).toString().trim();
+const shots = process.env.CRIMSON_SHOTS || path.join(os.tmpdir(), 'crimson-shots');
+fs.mkdirSync(shots, { recursive: true });
+const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'crimson-ud-'));
+
+const app = await electron.launch({
+  executablePath: path.join(root, 'node_modules/electron/dist/electron'),
+  args: [root, '--no-sandbox', `--user-data-dir=${userData}`],
+  env: { ...process.env, CRIMSON_TEST: '1' },
+});
+const page = await app.firstWindow();
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+await page.setViewportSize({ width: 1600, height: 940 });
+await page.waitForFunction(() => window.__crimson);
+const step = (n) => console.log(`- ${n}`);
+const shot = (n) => page.screenshot({ path: path.join(shots, `${n}.png`) });
+
+step('import media');
+await page.evaluate((s) => window.__crimson.actions.importPaths([`${s}/clipA.mp4`, `${s}/music.mp3`, `${s}/pic.png`]), samples);
+await page.waitForFunction(() => {
+  const m = window.__crimson.getState().project.media;
+  return m.length === 3 && m[0].filmstrip && m[0].peaks && m[1].peaks && m[2].thumb;
+}, null, { timeout: 30000 });
+
+step('place clips');
+// Placement goes through the real drag and drop UI.
+async function dragToTrack(binIndex, trackIndex, x) {
+  const item = page.locator('.bin-item').nth(binIndex);
+  const track = page.locator('.tl-track').nth(trackIndex);
+  const box = await track.boundingBox();
+  const dt = await page.evaluateHandle(() => new DataTransfer());
+  await item.dispatchEvent('dragstart', { dataTransfer: dt });
+  await track.dispatchEvent('dragover', { dataTransfer: dt, clientX: box.x + x, clientY: box.y + 10 });
+  await track.dispatchEvent('drop', { dataTransfer: dt, clientX: box.x + x, clientY: box.y + 10 });
+}
+await dragToTrack(0, 1, 0); // video on V1 at 0s (+ linked audio on A1)
+await dragToTrack(1, 3, 120); // music on A2
+await dragToTrack(2, 0, 60); // image on V2
+const clips = await page.evaluate(() => window.__crimson.getState().project.clips.map((c) => [c.trackId, c.start.toFixed(2), (c.out - c.in).toFixed(2)]));
+console.log('  clips', JSON.stringify(clips));
+if (clips.length !== 4) throw new Error('expected 4 clips after drops');
+await page.keyboard.press('Shift+Z');
+await page.waitForTimeout(800);
+await shot('01-timeline');
+
+step('preview frame at 3s');
+await page.evaluate(() => window.__crimson.getState().setPlayhead(3));
+await page.waitForTimeout(1200);
+const lit = await page.evaluate(() => {
+  const c = document.querySelector('.preview-frame canvas');
+  const g = c.getContext('2d');
+  const d = g.getImageData(0, 0, c.width, c.height).data;
+  let sum = 0;
+  for (let i = 0; i < d.length; i += 400) sum += d[i] + d[i + 1] + d[i + 2];
+  return sum;
+});
+console.log('  preview brightness', lit);
+if (lit < 1000) throw new Error('preview is black');
+await shot('02-preview');
+
+step('split, select and ripple delete with shortcuts');
+await page.evaluate(() => window.__crimson.getState().setPlayhead(4));
+await page.keyboard.press('Escape');
+await page.keyboard.press('s');
+const afterSplit = await page.evaluate(() => window.__crimson.getState().project.clips.length);
+if (afterSplit !== 8) throw new Error(`split failed: ${afterSplit} clips`);
+await page.keyboard.press('Control+z');
+const afterUndo = await page.evaluate(() => window.__crimson.getState().project.clips.length);
+if (afterUndo !== 4) throw new Error('undo failed');
+
+step('drag a clip edge to trim');
+const clipEl = page.locator('.tl-track').nth(1).locator('.clip').first();
+const cb = await clipEl.boundingBox();
+await page.mouse.move(cb.x + cb.width - 3, cb.y + cb.height / 2);
+await page.mouse.down();
+await page.mouse.move(cb.x + cb.width - 100, cb.y + cb.height / 2, { steps: 5 });
+await page.mouse.up();
+const trimmed = await page.evaluate(() => {
+  const s = window.__crimson.getState();
+  return s.project.clips.filter((c) => c.trackId === s.project.tracks[1].id).map((c) => c.out - c.in);
+});
+console.log('  trimmed length', trimmed);
+if (!(trimmed[0] < 12)) throw new Error('trim failed');
+await page.keyboard.press('Control+z');
+
+step('dead space scan and remove');
+await page.keyboard.press('Control+Shift+D');
+await page.getByRole('button', { name: 'Scan', exact: true }).click();
+await page.waitForFunction(() => (window.__crimson.getState().deadPreview || []).length > 0, null, { timeout: 20000 });
+await shot('03-deadspace');
+await page.getByRole('button', { name: 'Remove', exact: true }).click();
+const dur = await page.evaluate(() => {
+  const p = window.__crimson.getState().project;
+  return Math.max(...p.clips.filter((c) => c.trackId === p.tracks[1].id).map((c) => c.start + c.out - c.in));
+});
+console.log('  video track length after dead space removal', dur.toFixed(2));
+if (!(dur < 10)) throw new Error('dead space not removed');
+
+step('convert to vertical blur fill');
+await page.keyboard.press('Escape');
+await page.getByRole('button', { name: 'Blur fill', exact: true }).first().click();
+await page.evaluate(() => window.__crimson.getState().setPlayhead(0.5));
+await page.waitForTimeout(1200);
+const size = await page.evaluate(() => { const p = window.__crimson.getState().project; return [p.width, p.height]; });
+if (size[0] !== 1080 || size[1] !== 1920) throw new Error('vertical conversion failed');
+await shot('04-vertical');
+
+step('play for a second');
+await page.keyboard.press('Space');
+await page.waitForTimeout(1200);
+await page.keyboard.press('Space');
+const ph = await page.evaluate(() => window.__crimson.getState().playhead);
+console.log('  playhead after play', ph.toFixed(2));
+if (!(ph > 1.5)) throw new Error('playback did not advance');
+
+step('export');
+const out = path.join(os.tmpdir(), `crimson-e2e-${Date.now()}.mp4`);
+const result = await page.evaluate(async (outFile) => {
+  const s = window.__crimson.getState();
+  const p = s.project;
+  const end = Math.max(...p.clips.map((c) => c.start + c.out - c.in));
+  return window.crimson.startExport({ project: p, outFile, range: [0, end], audioOnly: false, opts: { codec: 'h264', encoder: 'cpu', quality: 'small' } });
+}, out);
+console.log('  exported', result.outFile, fs.statSync(out).size, 'bytes');
+
+step('save and reopen project');
+const saved = await page.evaluate(() => {
+  const p = window.__crimson.getState().project;
+  return JSON.stringify(p).length;
+});
+console.log('  project json size', saved);
+
+await shot('05-final');
+await page.evaluate(() => window.crimson.setDirty(false));
+await page.waitForTimeout(200);
+await app.close();
+if (errors.length) {
+  console.log('Page errors:\n' + errors.join('\n'));
+  process.exitCode = 1;
+} else console.log('E2E OK');

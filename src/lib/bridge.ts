@@ -1,0 +1,82 @@
+// Types for the functions the preload script exposes as window.crimson.
+import type { Filmstrip, MediaItem, Project } from '../model/types';
+
+export type ProbeInfo = Omit<MediaItem, 'id' | 'thumb' | 'filmstrip' | 'peaks' | 'missing'>;
+export type ProbeResult = { ok: true; info: ProbeInfo } | { ok: false; path: string; error: string };
+export interface AnalyzeUpdate {
+  path: string;
+  thumb?: string;
+  filmstrip?: Filmstrip;
+  peaks?: string;
+  error?: string;
+}
+export interface ExportOptions {
+  codec: 'h264' | 'h265';
+  encoder: 'cpu' | 'gpu';
+  quality: 'high' | 'medium' | 'small';
+  bitrate?: number;
+}
+export interface ExportJob {
+  project: Project;
+  outFile: string;
+  range: [number, number];
+  audioOnly: boolean;
+  opts: ExportOptions;
+}
+export interface ExportProgress {
+  fraction: number;
+  stage: 'render' | 'finish' | 'done';
+  message?: string;
+}
+export interface Settings {
+  recent?: string[];
+  keymap?: Record<string, string>;
+  exportPreset?: string;
+  [key: string]: unknown;
+}
+
+type Unsub = () => void;
+
+export interface CrimsonBridge {
+  pickMedia(): Promise<string[]>;
+  probe(paths: string[]): Promise<ProbeResult[]>;
+  analyze(info: ProbeInfo): Promise<boolean>;
+  relink(oldPath: string): Promise<ProbeInfo | null>;
+  detectSilence(opts: { path: string; start: number; duration: number; noiseDb: number; minSilence: number }): Promise<[number, number][]>;
+  onAnalyzed(fn: (u: AnalyzeUpdate) => void): Unsub;
+  pathForFile(file: File): string;
+
+  openProject(file?: string): Promise<{ path: string; project: Project } | null>;
+  saveProject(project: Project, file?: string | null, saveAs?: boolean): Promise<string | null>;
+  autosave(project: Project): Promise<boolean>;
+  recover(): Promise<Project | null>;
+  clearAutosave(): Promise<boolean>;
+  recentProjects(): Promise<string[]>;
+  pendingOpen(): Promise<{ path: string; project: Project } | null>;
+  setDirty(v: boolean): void;
+  onOpenFile(fn: (r: { path: string; project: Project }) => void): Unsub;
+  onSaveAndClose(fn: () => void): Unsub;
+  closeNow(): void;
+
+  getSettings(): Promise<Settings>;
+  setSettings(patch: Partial<Settings>): Promise<Settings>;
+
+  pickExportPath(name: string, audioOnly: boolean): Promise<string | null>;
+  startExport(job: ExportJob): Promise<{ outFile: string; usedEncoder: string }>;
+  cancelExport(): Promise<boolean>;
+  onExportProgress(fn: (p: ExportProgress) => void): Unsub;
+  showInFolder(file: string): Promise<void>;
+
+  testMode?: boolean;
+  version(): Promise<string>;
+  onUpdateReady(fn: (version: string) => void): Unsub;
+  installUpdate(): Promise<void>;
+}
+
+declare global {
+  interface Window {
+    crimson: CrimsonBridge;
+  }
+}
+
+export const bridge = (): CrimsonBridge => window.crimson;
