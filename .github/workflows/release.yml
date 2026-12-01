@@ -48,8 +48,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           v="${{ steps.v.outputs.version }}"
-          assets=$(gh api "repos/${{ github.repository }}/releases/tags/v$v" --jq '[.assets[].name]|join(",")' 2>/dev/null || true)
-          if [[ "$assets" == *"Crimson-Editor-Setup-$v.exe"* ]]; then
+          has=$(gh api "repos/${{ github.repository }}/releases/tags/v$v" --jq "any(.assets[]; .name == \"Crimson-Editor-Setup-$v.exe\")" 2>/dev/null || echo false)
+          if [[ "$has" == "true" ]]; then
             echo "Version $v is already released. Building without publishing."
             echo "publish=false" >> "$GITHUB_OUTPUT"
           else
