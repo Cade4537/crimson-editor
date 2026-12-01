@@ -1,7 +1,7 @@
 {
   "name": "crimson-editor",
   "productName": "Crimson Editor",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A free, offline video editor for content creation",
   "author": "Caden",
   "license": "GPL-3.0-or-later",
@@ -16,7 +16,8 @@
     "dist": "npm run build:renderer && electron-builder --win --publish never",
     "release": "npm run build:renderer && electron-builder --win --publish always",
     "dev:app": "electron . --dev",
-    "e2e": "npm run build:renderer && xvfb-run -a node test/e2e.mjs"
+    "e2e": "npm run build:renderer && xvfb-run -a node test/e2e.mjs",
+    "e2e:preview": "npm run build:renderer && xvfb-run -a node test/e2e-preview.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",

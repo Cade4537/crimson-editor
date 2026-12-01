@@ -139,13 +139,18 @@ function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
-function readProject(file) {
-  const json = fs.readFileSync(file, 'utf8');
-  const project = JSON.parse(json);
+function checkMedia(project) {
   for (const m of project.media || []) {
     allow(m.path);
     m.missing = !fs.existsSync(m.path);
+    if (m.proxy && !fs.existsSync(m.proxy)) delete m.proxy;
   }
+}
+
+function readProject(file) {
+  const json = fs.readFileSync(file, 'utf8');
+  const project = JSON.parse(json);
+  checkMedia(project);
   addRecent(file);
   return { path: file, project };
 }
@@ -181,6 +186,18 @@ ipcMain.handle('media:analyze', async (_e, info) => {
   if (!isAllowed(info.path)) throw new Error('File not imported');
   await media.analyze(info, cacheRoot(), (update) => send('media:analyzed', { path: info.path, ...update }));
   return true;
+});
+
+ipcMain.handle('media:proxy', async (_e, info) => {
+  if (!isAllowed(info.path)) throw new Error('File not imported');
+  if (!media.wantsProxy(info)) return null;
+  let last = 0;
+  return media.makeProxy(info, cacheRoot(), (fraction) => {
+    if (fraction - last >= 0.01 || fraction === 1) {
+      last = fraction;
+      send('media:proxy-progress', { path: info.path, fraction });
+    }
+  });
 });
 
 ipcMain.handle('media:relink', async (_e, oldPath) => {
@@ -232,10 +249,7 @@ ipcMain.handle('project:recover', async () => {
   if (!fs.existsSync(autosaveFile())) return null;
   try {
     const project = JSON.parse(fs.readFileSync(autosaveFile(), 'utf8'));
-    for (const m of project.media || []) {
-      allow(m.path);
-      m.missing = !fs.existsSync(m.path);
-    }
+    checkMedia(project);
     return project;
   } catch {
     return null;

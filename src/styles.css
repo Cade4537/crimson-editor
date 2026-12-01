@@ -104,6 +104,8 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .bin-meta .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bin-meta .sub { color: var(--faint); display: flex; justify-content: space-between; }
 .badge { position: absolute; top: 4px; left: 4px; font-size: 10px; padding: 1px 5px; border-radius: 4px; background: rgba(0, 0, 0, 0.7); color: var(--muted); text-transform: uppercase; }
+.badge.proxy { left: auto; right: 4px; color: #ffd34d; }
+.badge.proxy.ready { color: var(--success); }
 .spinner { width: 16px; height: 16px; border: 2px solid #333; border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .empty { color: var(--faint); text-align: center; padding: 30px 12px; line-height: 1.7; }

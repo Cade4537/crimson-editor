@@ -41,6 +41,12 @@ interface State {
   /** Quiet ranges found by the dead space scan, shown on the timeline before removal. */
   deadPreview: [number, number][] | null;
   safeArea: boolean;
+  /** Edge drags push later clips instead of covering them (Alt flips it for one drag). */
+  rippleTrim: boolean;
+  /** Preview plays the fast seeking proxy copies of long videos. */
+  useProxies: boolean;
+  /** Proxy build progress per media path, 0..1. */
+  proxyProgress: Record<string, number>;
   updateReady: string | null;
 
   edit(fn: (p: Project) => void): void;
@@ -90,6 +96,9 @@ export const useStore = create<State>((set, get) => ({
   previewScale: 1,
   deadPreview: null,
   safeArea: false,
+  rippleTrim: true,
+  useProxies: true,
+  proxyProgress: {},
   updateReady: null,
 
   edit(fn) {

@@ -1,7 +1,7 @@
 // Types for the functions the preload script exposes as window.crimson.
 import type { Filmstrip, MediaItem, Project } from '../model/types';
 
-export type ProbeInfo = Omit<MediaItem, 'id' | 'thumb' | 'filmstrip' | 'peaks' | 'missing'>;
+export type ProbeInfo = Omit<MediaItem, 'id' | 'thumb' | 'filmstrip' | 'peaks' | 'missing' | 'proxy'>;
 export type ProbeResult = { ok: true; info: ProbeInfo } | { ok: false; path: string; error: string };
 export interface AnalyzeUpdate {
   path: string;
@@ -41,6 +41,8 @@ export interface CrimsonBridge {
   pickMedia(): Promise<string[]>;
   probe(paths: string[]): Promise<ProbeResult[]>;
   analyze(info: ProbeInfo): Promise<boolean>;
+  makeProxy(info: ProbeInfo): Promise<string | null>;
+  onProxyProgress(fn: (p: { path: string; fraction: number }) => void): Unsub;
   relink(oldPath: string): Promise<ProbeInfo | null>;
   detectSilence(opts: { path: string; start: number; duration: number; noiseDb: number; minSilence: number }): Promise<[number, number][]>;
   onAnalyzed(fn: (u: AnalyzeUpdate) => void): Unsub;

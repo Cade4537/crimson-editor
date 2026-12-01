@@ -230,6 +230,58 @@ export function trimClip(p: Project, id: string, edge: 'start' | 'end', time: nu
   sortClips(p);
 }
 
+/**
+ * Ripple trim: change a clip's length and slide everything after it so nothing is covered.
+ * Dragging an edge outward brings back hidden footage (for example after dead space removal)
+ * and pushes later clips right; dragging inward pulls them left. The start edge keeps the clip
+ * where it is and changes which footage it begins with. Clips on other unlocked tracks that
+ * start after the edit move too, so the whole timeline stays in sync.
+ */
+export function rippleTrim(p: Project, id: string, edge: 'start' | 'end', time: number) {
+  const clip = findClip(p, id);
+  if (!clip || findTrack(p, clip.trackId)?.locked) return;
+  const group = p.clips.filter((c) => c.id === clip.id || (clip.linkId && c.linkId === clip.linkId));
+  const groupIds = new Set(group.map((c) => c.id));
+  const oldEnd = clipEnd(clip);
+  // How much the clip's length changes (positive = longer).
+  let grow: number;
+  if (edge === 'end') {
+    grow = time - oldEnd;
+    for (const c of group) {
+      grow = Math.min(grow, sourceLength(p, c) - c.out);
+      grow = Math.max(grow, MIN_CLIP - (c.out - c.in));
+    }
+  } else {
+    grow = clip.start - time; // dragging the start edge left reveals earlier footage
+    for (const c of group) {
+      grow = Math.min(grow, c.in);
+      grow = Math.max(grow, MIN_CLIP - (c.out - c.in));
+    }
+  }
+  if (Math.abs(grow) < EPS) return;
+  const later = p.clips.filter((c) => !groupIds.has(c.id) && c.start >= oldEnd - EPS && !findTrack(p, c.trackId)?.locked);
+  if (grow < 0) {
+    // Shrinking pulls later clips left: never further than the free space in front of them.
+    const laterIds = new Set(later.map((c) => c.id));
+    for (const c of later) {
+      const before = p.clips
+        .filter((o) => o.trackId === c.trackId && !laterIds.has(o.id) && !groupIds.has(o.id) && clipEnd(o) <= c.start + EPS)
+        .reduce((m, o) => Math.max(m, clipEnd(o)), 0);
+      const groupBefore = group.filter((g) => g.trackId === c.trackId);
+      // on the trimmed clip's own track the clip itself shrinks out of the way
+      const limit = groupBefore.length ? Math.max(before, ...groupBefore.map((g) => g.start + (g.out - g.in) + grow)) : before;
+      grow = Math.max(grow, limit - c.start);
+    }
+    if (grow >= -EPS) return;
+  }
+  for (const c of group) {
+    if (edge === 'end') c.out += grow;
+    else c.in -= grow;
+  }
+  for (const c of later) c.start += grow;
+  sortClips(p);
+}
+
 /** Split clips at a time. With ids, only those clips (and partners) are split; otherwise every clip under the time on unlocked tracks. */
 export function splitAt(p: Project, time: number, ids?: string[]): string[] {
   const targets = ids ? withLinked(p, ids) : null;

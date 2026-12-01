@@ -1,15 +1,15 @@
 # Crimson Editor progress
 
-**Overall: 37%** (as of v0.1.0)
+**Overall: 39%** (as of v0.2.0)
 
 Each plan section has a weight for how much work it is. Its share of the total counts toward the percentage by how much of it is done.
 
 | Section | Weight | Done | Notes |
 |---|---|---|---|
-| Media | 4 | 80% | Proxy files for heavy footage still to do |
-| Timeline and editing | 8 | 85% | Reverse and freeze frame still to do |
+| Media | 4 | 100% | |
+| Timeline and editing | 8 | 88% | Reverse and freeze frame still to do |
 | Media visualization | 5 | 55% | Beat detection, beat snapping, keyframe and speed curve markers, color labels still to do |
-| Dead space removal | 4 | 85% | Removed sections panel still to do |
+| Dead space removal | 4 | 92% | Removed sections panel still to do |
 | Horizontal to vertical | 3 | 80% | Keyframed crop position still to do |
 | Subtitles (local AI) | 6 | 0% | |
 | Keyframes and speed | 8 | 0% | |
@@ -21,13 +21,16 @@ Each plan section has a weight for how much work it is. Its share of the total c
 | Text, stickers, overlays | 6 | 5% | Images can be layered as overlays |
 | Effects and filters | 6 | 0% | |
 | Audio | 2 | 65% | Keyframed volume still to do |
-| Preview player | 5 | 80% | Needs the GPU (WebGL) renderer once effects arrive |
+| Preview player | 5 | 85% | Needs the GPU (WebGL) renderer once effects arrive |
 | Export | 5 | 85% | Background export queue still to do |
 | Project handling | 3 | 100% | |
 | Shortcuts | 2 | 100% | |
 | Look and distribution | 3 | 85% | Bundled AI models still to do |
 
 ## Release log
+
+### v0.2.0 (39%)
+Ripple trim (on by default, R to toggle, hold Alt to flip for one drag): dragging a clip edge pushes later clips instead of covering them, so dead space can be pulled back without losing the next piece. Fast seek copies: long or heavy videos get a 540p preview copy in the background, so jumping anywhere in a multi hour recording shows the frame in well under a second (tested: about 0.9s average down to under 0.1s). Smoother playback across cuts: upcoming clips are parked on their first frame up to 8 seconds ahead, no extra seek when a clip starts, and the last frame stays on screen instead of flashing black.
 
 ### v0.1.0 (37%)
 Media import with thumbnails, hover scrubbing, filmstrips and waveforms. Multi track timeline with move, trim, split, razor, ripple delete, close gaps, snapping, markers, track lock, hide, mute and solo, and linked audio. Dead space removal that never deletes footage. One click vertical (full or blur fill). Clip frame, scale, position, rotation, mirror, opacity, volume and fades. Live preview with J/K/L and safe area guides. Export presets with GPU encoding. Save, open, autosave, crash recovery, undo and redo. Rebindable shortcuts. Auto updating installer and portable exe.

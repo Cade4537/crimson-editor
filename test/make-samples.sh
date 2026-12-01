@@ -8,4 +8,8 @@ cd "$OUT"
   -af "volume='if(between(t,3,5)+between(t,8,9.5),0,1)':eval=frame" -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest clipA.mp4
 [ -f music.mp3 ] || ffmpeg -v error -y -f lavfi -i "sine=f=220:d=20" music.mp3
 [ -f pic.png ] || ffmpeg -v error -y -f lavfi -i "testsrc=s=800x600:d=1" -frames:v 1 pic.png
+# A long recording with sparse keyframes (like OBS) and a quiet gap every 6 seconds.
+[ -f long.mp4 ] || ffmpeg -v error -y -f lavfi -i "testsrc2=s=1280x720:r=60:d=150" -f lavfi -i "sine=f=330:d=150" \
+  -af "volume='if(lt(mod(t,6),1.2),0,1)':eval=frame" -c:v libx264 -preset ultrafast -g 600 -pix_fmt yuv420p -c:a aac -shortest long.mp4
+echo "$OUT" > /dev/null
 echo "$OUT"

@@ -31,6 +31,8 @@ export default function Preview() {
   const duration = useStore((s) => projectDuration(s.project));
   const previewScale = useStore((s) => s.previewScale);
   const safeArea = useStore((s) => s.safeArea);
+  const useProxies = useStore((s) => s.useProxies);
+  const hasProxies = useStore((s) => s.project.media.some((m) => m.proxy));
   const set = useStore((s) => s.set);
   const [box, setBox] = useState({ w: 0, h: 0 });
 
@@ -79,6 +81,11 @@ export default function Preview() {
         <button className={`icon${safeArea ? ' active' : ''}`} title="Show where app buttons cover a vertical video" onClick={() => set('safeArea', !safeArea)}>
           Safe area
         </button>
+        {hasProxies && (
+          <button className={`icon${useProxies ? ' active' : ''}`} title="Play long videos from their fast seeking preview copies. Exports always use the originals." onClick={() => set('useProxies', !useProxies)}>
+            Fast seek
+          </button>
+        )}
         <select value={previewScale} title="Preview quality" onChange={(e) => set('previewScale', Number(e.target.value) as 1 | 0.5 | 0.25)}>
           <option value={1}>Full</option>
           <option value={0.5}>Half</option>

@@ -3,7 +3,7 @@ import { useStore, getState } from '../store';
 import type { Clip, MediaItem, Project, Track } from '../model/types';
 import { clipEnd, clipDuration } from '../model/types';
 import {
-  addTrack, findClip, findMedia, moveClips, placeMedia, projectDuration, removeTrack, snap, snapPoints, splitAt, trimClip, withLinked,
+  addTrack, findClip, findMedia, moveClips, placeMedia, projectDuration, removeTrack, rippleTrim as rippleTrimOp, snap, snapPoints, splitAt, trimClip, withLinked,
 } from '../model/ops';
 import { cachedImage, loadPeaks, peaksReady } from '../lib/media';
 import { clamp, shortTime, snapToFrame } from '../lib/format';
@@ -274,6 +274,7 @@ function TrackHead({ t, onlyOne }: { t: Track; onlyOne: boolean }) {
 
 interface Drag {
   mode: 'move' | 'l' | 'r';
+  ripple: boolean;
   clipId: string;
   startX: number;
   startY: number;
@@ -291,6 +292,7 @@ export default function Timeline() {
   const selection = useStore((s) => s.selection);
   const tool = useStore((s) => s.tool);
   const snapping = useStore((s) => s.snapping);
+  const rippleTrim = useStore((s) => s.rippleTrim);
   const inPoint = useStore((s) => s.inPoint);
   const outPoint = useStore((s) => s.outPoint);
   const deadPreview = useStore((s) => s.deadPreview);
@@ -390,7 +392,7 @@ export default function Timeline() {
       ids = [clip.id];
     }
     if (track?.locked) return;
-    drag.current = { mode, clipId: clip.id, startX: e.clientX, startY: e.clientY, started: false, ids: mode === 'move' ? ids : [clip.id], base: s.project };
+    drag.current = { mode, ripple: s.rippleTrim !== e.altKey, clipId: clip.id, startX: e.clientX, startY: e.clientY, started: false, ids: mode === 'move' ? ids : [clip.id], base: s.project };
 
     const move = (ev: PointerEvent) => {
       const d = drag.current;
@@ -443,7 +445,8 @@ export default function Timeline() {
           }
         }
         setSnapLine(line);
-        gs.gestureEdit((p) => trimClip(p, d.clipId, d.mode === 'l' ? 'start' : 'end', t));
+        const edge = d.mode === 'l' ? 'start' : 'end';
+        gs.gestureEdit((p) => (d.ripple ? rippleTrimOp(p, d.clipId, edge, t) : trimClip(p, d.clipId, edge, t)));
       }
     };
     const up = () => {
@@ -531,6 +534,7 @@ export default function Timeline() {
         <button className="icon" title="Undo (Ctrl+Z)" onClick={() => st().undo()}>↶</button>
         <button className="icon" title="Redo (Ctrl+Shift+Z)" onClick={() => st().redo()}>↷</button>
         <span className="spacer" />
+        <button className={`icon${rippleTrim ? ' active' : ''}`} title="Ripple trim: dragging a clip edge pushes later clips instead of covering them. Hold Alt while dragging to do the opposite. (R)" onClick={() => st().set('rippleTrim', !rippleTrim)}>⇆ Ripple trim</button>
         <button className={`icon${snapping ? ' active' : ''}`} title="Snapping (N)" onClick={() => st().set('snapping', !snapping)}>🧲 Snap</button>
         <button className="icon" title="Zoom out (-)" onClick={() => st().setZoom(zoom / 1.4)}>−</button>
         <input type="range" style={{ width: 120 }} min={0} max={1} step={0.001} value={Math.log(zoom / 0.5) / Math.log(4000)}

@@ -109,6 +109,25 @@ const dur = await page.evaluate(() => {
 console.log('  video track length after dead space removal', dur.toFixed(2));
 if (!(dur < 10)) throw new Error('dead space not removed');
 
+step('ripple trim brings dead space back without covering the next piece');
+const before = await page.evaluate(() => {
+  const p = window.__crimson.getState().project;
+  return p.clips.filter((c) => c.trackId === p.tracks[1].id).map((c) => +(c.out - c.in).toFixed(3));
+});
+const piece = page.locator('.tl-track').nth(1).locator('.clip').first();
+const pb = await piece.boundingBox();
+await page.mouse.move(pb.x + pb.width - 2, pb.y + pb.height / 2);
+await page.mouse.down();
+await page.mouse.move(pb.x + pb.width + 40, pb.y + pb.height / 2, { steps: 5 });
+await page.mouse.up();
+const after = await page.evaluate(() => {
+  const p = window.__crimson.getState().project;
+  return p.clips.filter((c) => c.trackId === p.tracks[1].id).map((c) => +(c.out - c.in).toFixed(3));
+});
+console.log('  piece lengths', JSON.stringify(before), '->', JSON.stringify(after));
+if (!(after[0] > before[0]) || after[1] !== before[1]) throw new Error('ripple trim failed');
+await page.keyboard.press('Control+z');
+
 step('convert to vertical blur fill');
 await page.keyboard.press('Escape');
 await page.getByRole('button', { name: 'Blur fill', exact: true }).first().click();

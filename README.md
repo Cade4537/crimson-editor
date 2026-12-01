@@ -6,11 +6,13 @@ A free, offline video editor for Windows, built for content creation: gameplay h
 
 - **Media:** import video, audio and images by drag and drop, with thumbnails, hover scrubbing, filmstrips and waveforms
 - **Timeline:** stacked video and audio tracks, drag to move between tracks, trim, split, razor tool, ripple delete, close gaps, snapping, markers, zoom, lock, hide, mute and solo
+- **Ripple trim:** dragging a clip edge pushes later clips instead of covering them (R to toggle, Alt flips it for one drag)
 - **Linked audio:** video and its sound move, trim, split and delete together (Ctrl+L to unlink)
 - **Dead space removal:** scans for quiet sections, highlights them for review, then removes them. Nothing is deleted from your files: drag any clip edge to bring removed footage back
 - **Waveforms:** quiet sections shaded so dead space is visible before cutting
 - **Horizontal to vertical:** one click Full vertical (crop) or Blur fill for the whole project, or per clip
 - **Clip settings:** fit, fill or blur fill, scale, position, rotation, mirror, opacity, volume, fades
+- **Fast seek:** long recordings get a light preview copy in the background so clicking anywhere shows the frame almost instantly (exports always use the originals)
 - **Preview:** live playback with J/K/L shuttle, frame stepping, preview quality, and a safe area overlay for TikTok, Shorts and Reels
 - **Export:** YouTube 1080p/1440p/4K, Shorts/TikTok/Reels and custom sizes, H.264 or H.265, NVIDIA GPU encoding with automatic CPU fallback, in/out range, audio only
 - **Projects:** save and open `.crimson` files, autosave and crash recovery, full undo and redo

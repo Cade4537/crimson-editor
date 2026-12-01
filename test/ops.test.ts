@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { produce } from 'immer';
 import {
-  closeGaps, deleteClips, moveClips, newProject, placeMedia, rippleRemoveRanges, splitAt, tracksOfKind, trimClip,
+  closeGaps, deleteClips, moveClips, rippleTrim, newProject, placeMedia, rippleRemoveRanges, splitAt, tracksOfKind, trimClip,
 } from '../src/model/ops';
 import { MediaItem, Project, clipEnd } from '../src/model/types';
 
@@ -94,5 +94,31 @@ describe('timeline ops', () => {
     });
     expect(p.clips).toHaveLength(0);
     expect(next.clips).toHaveLength(2);
+  });
+
+  it('ripple trim brings back dead space without covering the next clip', () => {
+    const { p, v1 } = setup();
+    p.media.push(video('m', 30));
+    placeMedia(p, p.media[0], v1, 0);
+    const tracks = new Set(p.clips.map((c) => c.trackId));
+    rippleRemoveRanges(p, [[2, 3]], tracks); // pieces: 0..2 (src 0..2), 2..9 (src 3..10)
+    const first = p.clips.find((c) => c.trackId === v1 && c.start === 0)!;
+    rippleTrim(p, first.id, 'end', 2.5);
+    expect(on(p, v1)).toEqual([[0, 0, 2.5], [2.5, 3, 10]]);
+    const second = p.clips.find((c) => c.trackId === v1 && c.in === 3)!;
+    rippleTrim(p, second.id, 'start', 2); // drag start edge left by 0.5s: reveals src 2.5..3
+    expect(on(p, v1)).toEqual([[0, 0, 2.5], [2.5, 2.5, 10]]);
+    // linked audio followed both edits
+    const a1 = tracksOfKind(p, 'audio')[0].id;
+    expect(on(p, a1)).toEqual([[0, 0, 2.5], [2.5, 2.5, 10]]);
+  });
+
+  it('ripple trim shrinking pulls later clips left without overlaps', () => {
+    const { p, v1 } = setup();
+    placeMedia(p, p.media[1], v1, 0); // 0..4
+    placeMedia(p, p.media[1], v1, 4); // 4..8
+    const first = p.clips.find((c) => c.trackId === v1 && c.start === 0)!;
+    rippleTrim(p, first.id, 'end', 3);
+    expect(on(p, v1)).toEqual([[0, 0, 3], [3, 0, 4]]);
   });
 });

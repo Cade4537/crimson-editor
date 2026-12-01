@@ -30,6 +30,8 @@ export interface MediaItem {
   filmstrip?: Filmstrip;
   /** Path of a JSON file with audio peaks (see lib/peaks). */
   peaks?: string;
+  /** Fast seeking preview copy for long videos (preview only; exports use path). */
+  proxy?: string;
   missing?: boolean;
 }
 

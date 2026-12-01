@@ -132,6 +132,59 @@ async function analyze(info, cacheRoot, onUpdate) {
   return dir;
 }
 
+/** Videos that get a fast seeking proxy copy for the preview. */
+function wantsProxy(info) {
+  return info.kind === 'video' && (info.duration > 120 || info.height > 1080 || info.fps > 60);
+}
+
+const proxyJobs = new Map();
+
+/**
+ * Make a small preview copy of a long or heavy video: 540p, a keyframe every half second and
+ * no B-frames, so jumping anywhere in a multi hour recording only decodes a handful of frames.
+ * Exports always use the original file. Tries the NVIDIA encoder first, then the CPU.
+ */
+function makeProxy(info, cacheRoot, onProgress) {
+  const dir = path.join(cacheRoot, cacheKey(info.path));
+  fs.mkdirSync(dir, { recursive: true });
+  const out = path.join(dir, 'proxy.mp4');
+  if (fs.existsSync(out)) return Promise.resolve(out);
+  if (proxyJobs.has(info.path)) return proxyJobs.get(info.path);
+  const tmp = path.join(dir, 'proxy.tmp.mp4');
+  const fps = Math.min(60, Math.round(info.fps) || 30);
+  const gop = String(Math.max(1, Math.round(fps / 2)));
+  const scale = `scale=-2:${Math.min(540, info.height || 540)}:flags=fast_bilinear,fps=${fps}`;
+  const encoders = [
+    ['-c:v', 'h264_nvenc', '-preset', 'p1', '-rc', 'constqp', '-qp', '28', '-g', gop, '-bf', '0'],
+    ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'fastdecode', '-crf', '28', '-g', gop, '-keyint_min', gop, '-bf', '0'],
+  ];
+  const onStderr = (text) => {
+    const m = text.match(/out_time_us=(\d+)/g);
+    if (m && info.duration) onProgress(Math.min(0.99, Number(m[m.length - 1].split('=')[1]) / 1e6 / info.duration));
+  };
+  const job = (async () => {
+    let lastErr;
+    for (const enc of encoders) {
+      try {
+        await ffmpeg([
+          '-y', '-progress', 'pipe:2', '-stats_period', '1', '-i', info.path,
+          '-map', '0:v:0', '-map', '0:a:0?', '-vf', scale, ...enc, '-pix_fmt', 'yuv420p',
+          '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-movflags', '+faststart', tmp,
+        ], { onStderr }).promise;
+        fs.renameSync(tmp, out);
+        onProgress(1);
+        return out;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    fs.rmSync(tmp, { force: true });
+    throw lastErr;
+  })().finally(() => proxyJobs.delete(info.path));
+  proxyJobs.set(info.path, job);
+  return job;
+}
+
 /** Quiet sections inside [start, start + duration] of a file, as [from, to] source times. */
 async function detectSilence({ path: file, start = 0, duration, noiseDb = -35, minSilence = 0.5 }) {
   const args = ['-ss', String(start)];
@@ -153,4 +206,4 @@ async function detectSilence({ path: file, start = 0, duration, noiseDb = -35, m
   return ranges;
 }
 
-module.exports = { probe, analyze, detectSilence, cacheKey, PEAKS_PER_SECOND };
+module.exports = { probe, analyze, detectSilence, cacheKey, makeProxy, wantsProxy, PEAKS_PER_SECOND };

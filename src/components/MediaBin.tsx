@@ -37,6 +37,7 @@ function MiniWave({ path }: { path: string }) {
 
 function BinItem({ m, onMenu }: { m: MediaItem; onMenu: (e: React.MouseEvent, m: MediaItem) => void }) {
   const busy = useStore((s) => !!s.analyzing[m.path]);
+  const proxy = useStore((s) => s.proxyProgress[m.path]);
   const [hover, setHover] = useState<number | null>(null);
   const fs = m.filmstrip;
   let style: React.CSSProperties = m.thumb ? { backgroundImage: `url("${mediaUrl(m.thumb)}")` } : {};
@@ -74,6 +75,8 @@ function BinItem({ m, onMenu }: { m: MediaItem; onMenu: (e: React.MouseEvent, m:
         {busy && !m.thumb && !m.peaks && <div className="spinner" />}
         {hover != null && fs && <div className="scrub-line" style={{ left: `${hover * 100}%` }} />}
         <span className="badge">{m.missing ? 'missing' : m.kind}</span>
+        {proxy != null && <span className="badge proxy" title="Making a fast seeking preview copy">Prepping {Math.round(proxy * 100)}%</span>}
+        {proxy == null && m.proxy && <span className="badge proxy ready" title="Fast seeking preview copy ready">Fast seek</span>}
       </div>
       <div className="bin-meta">
         <div className="name">{m.name}</div>

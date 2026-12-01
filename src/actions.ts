@@ -28,6 +28,30 @@ export function listenForAnalysis() {
     if (u.peaks) patch.peaks = u.peaks;
     s.patchMedia((m) => m.path === u.path, patch);
   });
+  bridge().onProxyProgress(({ path, fraction }) => {
+    const s = getState();
+    const next = { ...s.proxyProgress };
+    if (fraction >= 1) delete next[path];
+    else next[path] = fraction;
+    s.set('proxyProgress', next);
+  });
+}
+
+/** Build the fast seeking preview copy for long videos in the background. */
+function buildProxy(info: ProbeInfo) {
+  if (info.kind !== 'video') return;
+  bridge()
+    .makeProxy(info)
+    .then((proxy) => {
+      if (proxy) getState().patchMedia((m) => m.path === info.path, { proxy });
+    })
+    .catch((e) => {
+      const s = getState();
+      const next = { ...s.proxyProgress };
+      delete next[info.path];
+      s.set('proxyProgress', next);
+      console.warn(`proxy for ${info.name} failed: ${e.message}`);
+    });
 }
 
 function analyze(info: ProbeInfo) {
@@ -40,6 +64,7 @@ function analyze(info: ProbeInfo) {
       const a = { ...getState().analyzing };
       delete a[info.path];
       getState().set('analyzing', a);
+      buildProxy(info);
     });
 }
 
@@ -97,13 +122,17 @@ export async function relinkMedia(mediaId: string) {
   if (!info) return;
   s.edit((p) => {
     const x = findMedia(p, mediaId);
-    if (x) Object.assign(x, { path: info.path, name: info.name, missing: false, thumb: undefined, filmstrip: undefined, peaks: undefined });
+    if (x) Object.assign(x, { path: info.path, name: info.name, missing: false, thumb: undefined, filmstrip: undefined, peaks: undefined, proxy: undefined });
   });
   analyze(info);
 }
 
 export function reanalyzeAll(p: Project) {
-  for (const m of p.media) if (!m.missing && (!m.thumb || (m.hasAudio && !m.peaks))) analyze(m);
+  for (const m of p.media) {
+    if (m.missing) continue;
+    if (!m.thumb || (m.hasAudio && !m.peaks)) analyze(m);
+    else if (m.kind === 'video') buildProxy(m);
+  }
 }
 
 /** Add media at the playhead on the lowest video track (or first audio track). */

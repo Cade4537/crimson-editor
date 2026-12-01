@@ -44,6 +44,7 @@ export const commands: Command[] = [
   { id: 'nudge-right', label: 'Nudge clip right one frame', group: 'Editing', key: 'Alt+ArrowRight', run: () => A.nudgeSelection(1) },
   { id: 'link', label: 'Link / unlink audio and video', group: 'Editing', key: 'Ctrl+L', run: A.toggleLink },
   { id: 'marker', label: 'Add marker', group: 'Editing', key: 'M', run: A.addMarker },
+  { id: 'ripple-trim', label: 'Toggle ripple trim', group: 'Editing', key: 'R', run: () => s().set('rippleTrim', !s().rippleTrim) },
   { id: 'snap', label: 'Toggle snapping', group: 'Editing', key: 'N', run: () => s().set('snapping', !s().snapping) },
   { id: 'undo', label: 'Undo', group: 'Editing', key: 'Ctrl+Z', run: () => s().undo() },
   { id: 'redo', label: 'Redo', group: 'Editing', key: 'Ctrl+Shift+Z', run: () => s().redo() },

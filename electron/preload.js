@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('crimson', {
   pickMedia: () => ipcRenderer.invoke('media:pick'),
   probe: (paths) => ipcRenderer.invoke('media:probe', paths),
   analyze: (info) => ipcRenderer.invoke('media:analyze', info),
+  makeProxy: (info) => ipcRenderer.invoke('media:proxy', info),
+  onProxyProgress: on('media:proxy-progress'),
   relink: (oldPath) => ipcRenderer.invoke('media:relink', oldPath),
   detectSilence: (opts) => ipcRenderer.invoke('media:silence', opts),
   onAnalyzed: on('media:analyzed'),
