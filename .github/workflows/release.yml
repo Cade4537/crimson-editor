@@ -48,7 +48,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           v="${{ steps.v.outputs.version }}"
-          if gh release view "v$v" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          assets=$(gh api "repos/${{ github.repository }}/releases/tags/v$v" --jq '[.assets[].name]|join(",")' 2>/dev/null || true)
+          if [[ "$assets" == *"Crimson-Editor-Setup-$v.exe"* ]]; then
             echo "Version $v is already released. Building without publishing."
             echo "publish=false" >> "$GITHUB_OUTPUT"
           else
@@ -64,17 +65,26 @@ jobs:
         run: npm ci
 
       - name: Build
-        if: steps.check.outputs.publish != 'true'
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npm run dist
 
-      - name: Build and publish
+      # Uploaded in one step (not by electron-builder per target) so the installer and portable
+      # builds never race each other creating the release. latest.yml is what auto update reads.
+      - name: Publish release
         if: steps.check.outputs.publish == 'true'
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npm run release
+        run: |
+          v="${{ steps.v.outputs.version }}"
+          ls dist
+          files=(dist/Crimson-Editor-Setup-$v.exe dist/Crimson-Editor-Setup-$v.exe.blockmap dist/Crimson-Editor-Portable-$v.exe dist/latest.yml)
+          if gh api "repos/${{ github.repository }}/releases/tags/v$v" >/dev/null 2>&1; then
+            gh release upload "v$v" "${files[@]}" --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "v$v" "${files[@]}" --title "Crimson Editor $v" --generate-notes --target "${{ github.sha }}" --repo "${{ github.repository }}"
+          fi
 
       - name: Upload exe
         uses: actions/upload-artifact@v4
