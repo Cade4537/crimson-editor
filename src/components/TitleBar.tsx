@@ -23,6 +23,7 @@ export default function TitleBar() {
   const dirty = useStore((s) => s.dirty);
   const set = useStore((s) => s.set);
   const updateReady = useStore((s) => s.updateReady);
+  const exp = useStore((s) => s.exportState);
   return (
     <div className="titlebar">
       <div className="brand">
@@ -41,6 +42,11 @@ export default function TitleBar() {
         {name}
         {dirty && <span className="dirty">●</span>}
       </span>
+      {exp.running && (
+        <button className="update export-chip" title="Export running. Click to see it." onClick={() => set('dialog', 'export')}>
+          Exporting {Math.round(exp.fraction * 100)}%
+        </button>
+      )}
       {updateReady && (
         <button className="update" onClick={() => bridge().installUpdate()}>
           Update to {updateReady}

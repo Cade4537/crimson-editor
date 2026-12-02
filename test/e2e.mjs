@@ -273,6 +273,30 @@ await page.evaluate(() => window.__crimson.getState().setPlayhead(1.4));
 await page.waitForTimeout(900);
 await shot('11-look-text');
 
+step('beats, stabilize and removed pieces');
+const music = await page.evaluate(() => {
+  const p = window.__crimson.getState().project;
+  const m = p.media.find((x) => x.kind === 'audio');
+  return p.clips.find((c) => c.mediaId === m.id).id;
+});
+await page.evaluate((id) => window.__crimson.getState().select([id]), music);
+await page.getByRole('button', { name: '♪ Detect beats' }).click();
+await page.waitForFunction(() => window.__crimson.getState().project.media.find((x) => x.kind === 'audio')?.beats?.length > 0, null, { timeout: 30000 });
+console.log('  beats', await page.evaluate(() => { const m = window.__crimson.getState().project.media.find((x) => x.kind === 'audio'); return `${m.beats.length} at ${m.bpm} BPM`; }));
+first = await v1Clip(0);
+await page.evaluate((id) => window.__crimson.getState().select([id]), first.id);
+await page.getByRole('button', { name: 'Light', exact: true }).click();
+await page.waitForFunction((id) => window.__crimson.getState().project.clips.find((c) => c.id === id)?.stabilizedFrom, first.id, { timeout: 60000 });
+console.log('  stabilized first piece');
+const removedBefore = await page.evaluate(() => window.__crimson.getState().project.removed?.length ?? 0);
+await page.getByRole('button', { name: /^Removed/ }).click();
+await page.locator('.removed-item button').first().click();
+const removedAfter = await page.evaluate(() => window.__crimson.getState().project.removed?.length ?? 0);
+console.log('  removed pieces', removedBefore, '->', removedAfter);
+if (!(removedBefore > 0 && removedAfter === removedBefore - 1)) throw new Error('putting a removed piece back failed');
+await shot('12-removed-beats');
+await page.getByRole('button', { name: 'Media', exact: true }).click();
+
 step('export');
 const out = path.join(os.tmpdir(), `crimson-e2e-${Date.now()}.mp4`);
 const result = await page.evaluate(async (outFile) => {

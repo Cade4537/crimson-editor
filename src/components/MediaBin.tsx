@@ -1,12 +1,43 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import type { MediaItem } from '../model/types';
-import { importDialog, importPaths, insertMediaAtPlayhead, openProject, relinkMedia, removeMedia } from '../actions';
+import { importDialog, importPaths, insertMediaAtPlayhead, openProject, relinkMedia, removeMedia, restorePiece } from '../actions';
+import type { RemovedPiece } from '../model/types';
+import { getState } from '../store';
 import { bridge } from '../lib/bridge';
 import { loadPeaks, mediaUrl } from '../lib/media';
 import { shortTime } from '../lib/format';
 
 export const MEDIA_DRAG_TYPE = 'application/x-crimson-media';
+export const PIECE_DRAG_TYPE = 'application/x-crimson-piece';
+
+/** Footage cut by dead space removal: see it, then drag it back or put it back at the playhead. */
+function RemovedList() {
+  const removed = useStore((s) => s.project.removed ?? []);
+  const media = useStore((s) => s.project.media);
+  if (!removed.length) return <div className="empty">Nothing removed yet. Pieces cut by dead space removal show up here so you can put any of them back.</div>;
+  return (
+    <div className="removed-list">
+      {removed.map((r: RemovedPiece) => {
+        const m = media.find((x) => x.id === r.mediaId);
+        const fs = m?.filmstrip;
+        const i = fs ? Math.min(fs.count - 1, Math.floor(((r.in + r.out) / 2) / fs.interval)) : 0;
+        return (
+          <div key={r.id} className="removed-item" draggable title="Drag onto the timeline, or put back at the playhead"
+            onDragStart={(e) => { e.dataTransfer.setData(PIECE_DRAG_TYPE, r.id); e.dataTransfer.effectAllowed = 'copy'; }}>
+            <div className="removed-thumb" style={fs ? { backgroundImage: `url("${mediaUrl(fs.sprite)}")`, backgroundSize: `${fs.count * 100}% 100%`, backgroundPosition: `${fs.count > 1 ? (i / (fs.count - 1)) * 100 : 0}% 0` } : {}} />
+            <div className="removed-meta">
+              <div>{(r.out - r.in).toFixed(2)}s at {shortTime(r.at)}</div>
+              <div className="hint">{m?.name ?? 'Missing media'} · {shortTime(r.in)}</div>
+            </div>
+            <button className="icon" title="Put back at the playhead" onClick={() => restorePiece(r.id)}>↩</button>
+          </div>
+        );
+      })}
+      <button className="ghost" style={{ marginTop: 6 }} onClick={() => getState().edit((p) => { p.removed = []; })}>Clear list</button>
+    </div>
+  );
+}
 
 function MiniWave({ path }: { path: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -94,6 +125,8 @@ export default function MediaBin() {
   const [drop, setDrop] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; m: MediaItem } | null>(null);
   const [recent, setRecent] = useState<string[]>([]);
+  const [tab, setTab] = useState<'media' | 'removed'>('media');
+  const removedCount = useStore((s) => s.project.removed?.length ?? 0);
 
   useEffect(() => {
     if (!media.length) bridge().recentProjects().then(setRecent).catch(() => {});
@@ -124,14 +157,17 @@ export default function MediaBin() {
       }}
     >
       <div className="panel-head">
-        Media
+        <button className={`tab${tab === 'media' ? ' on' : ''}`} onClick={() => setTab('media')}>Media</button>
+        <button className={`tab${tab === 'removed' ? ' on' : ''}`} onClick={() => setTab('removed')}>Removed{removedCount ? ` (${removedCount})` : ''}</button>
         <span className="spacer" />
         <button className="icon" title="Import media (Ctrl+I)" onClick={importDialog}>
           + Import
         </button>
       </div>
       <div className="panel-body">
-        {media.length ? (
+        {tab === 'removed' ? (
+          <RemovedList />
+        ) : media.length ? (
           <div className="bin-grid">
             {media.map((m) => (
               <BinItem key={m.id} m={m} onMenu={(e, mm) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, m: mm }); }} />

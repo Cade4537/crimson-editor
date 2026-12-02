@@ -135,7 +135,7 @@ function pairedAudioTrack(p: Project, videoTrackId: string): Track | undefined {
 }
 
 /** Put media on the timeline. Video with sound gets a linked audio clip. Returns the new clip ids. */
-export function placeMedia(p: Project, media: MediaItem, trackId: string, start: number): string[] {
+export function placeMedia(p: Project, media: MediaItem, trackId: string, start: number, range?: { in: number; out: number }): string[] {
   let track = findTrack(p, trackId);
   if (!track || track.locked) return [];
   const wantsVideoTrack = media.kind !== 'audio';
@@ -145,7 +145,7 @@ export function placeMedia(p: Project, media: MediaItem, trackId: string, start:
     if (!track) return [];
   }
   start = Math.max(0, start);
-  const main = makeClip(media, track.id, start);
+  const main = makeClip(media, track.id, start, range ? { in: range.in, out: range.out } : {});
   const ids = [main.id];
   const end = clipEnd(main);
   clearRange(p, track.id, start, end);
@@ -155,7 +155,7 @@ export function placeMedia(p: Project, media: MediaItem, trackId: string, start:
     if (at && !at.locked) {
       const link = uid('lnk');
       main.linkId = link;
-      const audio = makeClip(media, at.id, start, { linkId: link });
+      const audio = makeClip(media, at.id, start, { linkId: link, ...(range ? { in: range.in, out: range.out } : {}) });
       clearRange(p, at.id, start, end);
       p.clips.push(audio);
       ids.push(audio.id);
@@ -528,9 +528,22 @@ export function addTextClip(p: Project, start: number, text: TextSpec, length: n
   return clip.id;
 }
 
+/** Beat times on the timeline, from every clip whose media has detected beats. */
+export function beatTimes(p: Project): number[] {
+  const out: number[] = [];
+  for (const c of p.clips) {
+    const m = findMedia(p, c.mediaId);
+    if (!m?.beats?.length) continue;
+    const lo = Math.min(c.in, c.out);
+    const hi = Math.max(c.in, c.out);
+    for (const b of m.beats) if (b >= lo && b <= hi) out.push(timeAtSrc(c, b));
+  }
+  return out;
+}
+
 /** Times other edges can snap to. */
 export function snapPoints(p: Project, exclude: Set<string>, playhead: number, extra: number[] = []): number[] {
-  const pts = [0, playhead, ...extra];
+  const pts = [0, playhead, ...extra, ...beatTimes(p)];
   for (const c of p.clips) {
     if (exclude.has(c.id)) continue;
     pts.push(c.start, clipEnd(c));

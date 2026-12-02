@@ -30,6 +30,9 @@ export interface MediaItem {
   filmstrip?: Filmstrip;
   /** Path of a JSON file with audio peaks (see lib/peaks). */
   peaks?: string;
+  /** Beat times (source seconds) found by beat detection, and the tempo. */
+  beats?: number[];
+  bpm?: number;
   /** Fast seeking preview copy for long videos (preview only; exports use path). */
   proxy?: string;
   missing?: boolean;
@@ -161,6 +164,8 @@ export interface Clip {
   speed?: number;
   /** Speed ramp: speed values at positions u (0 = clip start, 1 = clip end). */
   ramp?: SpeedPoint[];
+  /** Color label shown on the timeline. */
+  labelColor?: string;
   /** Color: a filter preset and manual adjustments. */
   look?: Look;
   /** Effects, each an amount from 0 (off) to 1. */
@@ -171,6 +176,8 @@ export interface Clip {
   blend?: BlendMode;
   /** Set on reversed clips: what to go back to when reversing again. */
   reversedFrom?: { mediaId: string; in: number; out: number };
+  /** Set on stabilized clips: what to go back to when stabilization is turned off. */
+  stabilizedFrom?: { mediaId: string; in: number; out: number; strength: number };
   /** Transition into this clip from the clip that ends where this one starts. */
   transition?: Transition;
   /** Set on text clips (titles, lower thirds...): these clips have no media. */
@@ -226,6 +233,16 @@ export interface Captions {
   style: CaptionStyle;
 }
 
+export interface RemovedPiece {
+  id: string;
+  mediaId: string;
+  /** Source range of the removed footage. */
+  in: number;
+  out: number;
+  /** Where it was on the timeline when it was removed. */
+  at: number;
+}
+
 export interface Project {
   version: 1;
   name: string;
@@ -236,6 +253,8 @@ export interface Project {
   tracks: Track[];
   clips: Clip[];
   markers: Marker[];
+  /** Footage cut out by dead space removal, kept so it can be put back. */
+  removed?: RemovedPiece[];
   /** Speech per media id. */
   transcripts?: Record<string, Transcript>;
   captions?: Captions;

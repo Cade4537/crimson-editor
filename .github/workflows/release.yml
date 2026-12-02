@@ -113,6 +113,8 @@ jobs:
           vendor/whisper/whisper-cli.exe --help > /dev/null 2>&1 || { echo "whisper-cli does not start"; exit 1; }
           # Burned in captions need FFmpeg's subtitles filter (libass).
           node_modules/ffmpeg-static/ffmpeg.exe -hide_banner -filters | grep -q " subtitles " || { echo "bundled ffmpeg has no subtitles filter"; exit 1; }
+          # Stabilize uses vidstab when present and falls back to deshake otherwise.
+          node_modules/ffmpeg-static/ffmpeg.exe -hide_banner -filters | grep -q "vidstabdetect" && echo "vidstab: yes" || echo "::warning::bundled ffmpeg has no vidstab, Stabilize will use deshake"
 
       - name: Build
         env:

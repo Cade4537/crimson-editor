@@ -3,6 +3,7 @@ import { useStore, getState } from '../store';
 import type { AnimProp, Clip, Ease, FrameMode, Project } from '../model/types';
 import { clipEnd } from '../model/types';
 import SpeedControls from './SpeedControls';
+import { detectBeatsFor } from '../actions';
 import TransitionControls from './TransitionControls';
 import LookControls from './LookControls';
 import { FONTS } from '../lib/text';
@@ -187,6 +188,11 @@ function ClipInspector({ clip, project }: { clip: Clip; project: Project }) {
         </>
       )}
 
+      {!isVideo && media?.hasAudio && (
+        <div className="row" style={{ marginBottom: 10 }}>
+          <button onClick={() => detectBeatsFor(media.id)}>{media.beats?.length ? `♪ ${media.bpm} BPM · find again` : '♪ Detect beats'}</button>
+        </div>
+      )}
       {!isVideo && (
         <>
           <AnimSlider clip={clip} prop="volume" targets={targets} label="Volume" min={0} max={3} step={0.01} format={db} />
@@ -197,6 +203,13 @@ function ClipInspector({ clip, project }: { clip: Clip; project: Project }) {
       {isVideo && <TransitionControls clip={clip} project={project} />}
       {isVideo && <LookControls clip={clip} />}
       {media && media.kind !== 'image' && <SpeedControls clip={clip} />}
+      <div className="section">Label</div>
+      <div className="seg label-swatches" style={{ marginBottom: 10 }}>
+        {[undefined, '#e11d2e', '#f59e0b', '#22c55e', '#3b82f6', '#a855f7', '#ec4899', '#94a3b8'].map((col) => (
+          <button key={col ?? 'none'} className={clip.labelColor === col ? 'active' : ''} style={{ background: col ?? undefined }} title={col ? 'Color label' : 'No label'}
+            onClick={() => edit(setAll((c) => { if (col) c.labelColor = col; else delete c.labelColor; }))}>{col ? '' : '∅'}</button>
+        ))}
+      </div>
       <div className="section">Fades</div>
       <div className="row">
         <Slider label="Fade in" value={clip.fadeIn} min={0} max={Math.min(10, clipDuration(clip))} step={0.05} format={(v) => `${v.toFixed(2)}s`}

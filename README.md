@@ -8,8 +8,10 @@ A free, offline video editor for Windows, built for content creation: gameplay h
 - **Timeline:** stacked video and audio tracks, drag to move between tracks, trim, split, razor tool, ripple delete, close gaps, snapping, markers, zoom, lock, hide, mute and solo
 - **Ripple trim:** dragging a clip edge pushes later clips instead of covering them (R to toggle, Alt flips it for one drag)
 - **Linked audio:** video and its sound move, trim, split and delete together (Ctrl+L to unlink)
-- **Dead space removal:** scans for quiet sections, highlights them for review, then removes them. Nothing is deleted from your files: drag any clip edge to bring removed footage back
+- **Dead space removal:** scans for quiet sections, highlights them for review, then removes them. Nothing is deleted from your files: drag any clip edge to bring removed footage back, or put pieces back from the Removed tab
 - **Subtitles:** free speech to text on your PC (no account, no limits), styled captions with the spoken word highlighted, editable lines, burned into exports or saved as .srt. Captions stay in sync through every edit
+- **Beats:** detect beats in music and snap cuts to them
+- **Stabilize:** smooth shaky handheld or drone footage
 - **Waveforms:** quiet sections shaded so dead space is visible before cutting
 - **Horizontal to vertical:** one click Full vertical (crop) or Blur fill for the whole project, or per clip
 - **Speed:** presets, a free slider and speed ramps with a curve editor; reverse and freeze frame

@@ -6,6 +6,7 @@ const { Readable } = require('stream');
 const media = require('./media');
 const { runExport, cancelExport } = require('./export');
 const whisper = require('./whisper');
+const beats = require('./beats');
 
 const isDev = !app.isPackaged && process.argv.includes('--dev');
 const MEDIA_SCHEME = 'crimson-media';
@@ -234,16 +235,37 @@ ipcMain.handle('subs:save-srt', async (_e, { text, name }) => {
 });
 
 // Freeze frames and reversed clips are new media files made from a clip's footage.
-ipcMain.handle('media:derive', async (_e, { kind, path: file, at, start, duration, fps }) => {
+ipcMain.handle('media:derive', async (_e, { kind, path: file, at, start, duration, fps, strength }) => {
   if (!isAllowed(file)) throw new Error('File not imported');
   const dir = path.join(cacheRoot(), 'derived');
   fs.mkdirSync(dir, { recursive: true });
-  const key = `${media.cacheKey(file)}-${kind}-${Math.round((at ?? start) * 1000)}-${Math.round((duration || 0) * 1000)}`;
+  const key = `${media.cacheKey(file)}-${kind}-${Math.round((at ?? start) * 1000)}-${Math.round((duration || 0) * 1000)}${kind === 'stabilize' ? `-${Math.round((strength ?? 0.5) * 100)}` : ''}`;
   const { ffmpeg } = require('./ffmpeg');
   let out;
   if (kind === 'freeze') {
     out = path.join(dir, `${key}.png`);
     if (!fs.existsSync(out)) await ffmpeg(['-y', '-ss', String(at), '-i', file, '-frames:v', '1', out]).promise;
+  } else if (kind === 'stabilize') {
+    // Two passes with vidstab (find the shake, then smooth it out and zoom slightly to hide
+    // the moving edges); the simpler deshake filter if vidstab isn't in this FFmpeg.
+    out = path.join(dir, `${key}.mp4`);
+    if (!fs.existsSync(out)) {
+      const work = fs.mkdtempSync(path.join(require('os').tmpdir(), 'crimson-stab-'));
+      const g = String(Math.max(1, Math.round((fps || 30) / 2)));
+      const enc = ['-c:v', 'libx264', '-preset', 'fast', '-crf', '16', '-g', g, '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k'];
+      const smoothing = Math.round(5 + 35 * (strength ?? 0.5));
+      try {
+        try {
+          await ffmpeg(['-y', '-ss', String(start), '-t', String(duration), '-i', file, '-vf', 'vidstabdetect=shakiness=6:accuracy=12:result=t.trf', '-f', 'null', '-'], { cwd: work }).promise;
+          await ffmpeg(['-y', '-ss', String(start), '-t', String(duration), '-i', file, '-vf', `vidstabtransform=input=t.trf:smoothing=${smoothing}:optzoom=1:interpol=bicubic,unsharp=5:5:0.6:3:3:0.3`, ...enc, 'stab.mp4'], { cwd: work }).promise;
+        } catch {
+          await ffmpeg(['-y', '-ss', String(start), '-t', String(duration), '-i', file, '-vf', `deshake=rx=${16 + Math.round(48 * (strength ?? 0.5))}:ry=${16 + Math.round(48 * (strength ?? 0.5))}:edge=mirror`, ...enc, 'stab.mp4'], { cwd: work }).promise;
+        }
+        fs.renameSync(path.join(work, 'stab.mp4'), out);
+      } finally {
+        fs.rm(work, { recursive: true, force: true }, () => {});
+      }
+    }
   } else {
     if (duration > 120) throw new Error('Reverse works on clips up to 2 minutes. Split the clip first.');
     out = path.join(dir, `${key}.mp4`);
@@ -256,8 +278,13 @@ ipcMain.handle('media:derive', async (_e, { kind, path: file, at, start, duratio
   }
   allow(out);
   const info = await media.probe(out);
-  info.name = `${path.basename(file).replace(/\.[^.]+$/, '')} (${kind === 'freeze' ? 'freeze frame' : 'reversed'})${path.extname(out)}`;
+  info.name = `${path.basename(file).replace(/\.[^.]+$/, '')} (${kind === 'freeze' ? 'freeze frame' : kind === 'stabilize' ? 'stabilized' : 'reversed'})${path.extname(out)}`;
   return info;
+});
+
+ipcMain.handle('media:beats', async (_e, file) => {
+  if (!isAllowed(file)) throw new Error('File not imported');
+  return beats.detectBeats({ path: file });
 });
 
 ipcMain.handle('media:relink', async (_e, oldPath) => {

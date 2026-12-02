@@ -3,10 +3,10 @@ import { bridge } from './lib/bridge';
 import type { ProbeInfo } from './lib/bridge';
 import { getState } from './store';
 import {
-  addBlurBox, addTextClip, makeClip, closeGaps, deleteClips, rippleInsertGap, videoLayersAt, findClip, findMedia, linkClips, moveClips, newProject, pasteClips, placeMedia,
+  addBlurBox, addTextClip, findTrack, makeClip, closeGaps, deleteClips, rippleInsertGap, videoLayersAt, findClip, findMedia, linkClips, moveClips, newProject, pasteClips, placeMedia,
   projectDuration, rippleRemoveRanges, splitAt, tracksOfKind, uid, unlinkClips, withLinked,
 } from './model/ops';
-import type { MediaItem, Project } from './model/types';
+import type { MediaItem, Project, RemovedPiece } from './model/types';
 import { clipEnd, srcAt, timeAtSrc } from './model/types';
 import { engine } from './lib/playback';
 import { DEFAULT_TEXT, TEXT_TEMPLATES } from './lib/text';
@@ -402,6 +402,25 @@ export async function reverseClip() {
   }
 }
 
+/** Find the beats in a clip's media (music works best). Cuts and clips then snap to them. */
+export async function detectBeatsFor(mediaId: string) {
+  const s = getState();
+  const m = findMedia(s.project, mediaId);
+  if (!m || !m.hasAudio) return;
+  s.toast(`Finding beats in ${m.name}…`);
+  try {
+    const r = await bridge().detectBeats(m.path);
+    if (!r.beats.length) {
+      getState().toast(`No clear beat found in ${m.name}. Press M during playback to tap markers instead.`);
+      return;
+    }
+    getState().patchMedia((x) => x.id === mediaId, { beats: r.beats, bpm: r.bpm });
+    getState().toast(`${r.beats.length} beats found (${r.bpm} BPM). Clips and cuts now snap to them.`, 'success');
+  } catch (e) {
+    getState().toast(`Beat detection failed: ${errText(e)}`, 'error');
+  }
+}
+
 export function addTextAtPlayhead(template = 'Title') {
   const s = getState();
   const t = TEXT_TEMPLATES.find((x) => x.name === template) ?? TEXT_TEMPLATES[0];
@@ -410,6 +429,65 @@ export function addTextAtPlayhead(template = 'Title') {
     id = addTextClip(p, snapToFrame(s.playhead, p.fps), { ...DEFAULT_TEXT, ...t.text }, t.length, t.clip);
   });
   s.set('selection', [id]);
+}
+
+/** Smooth out shaky footage (makes a stabilized copy of the clip's footage). Off restores it. */
+export async function stabilizeClip(strength: number | null) {
+  const s = getState();
+  const c = targetVideoClip();
+  if (!c) {
+    s.toast('Select a video clip to stabilize');
+    return;
+  }
+  const group = s.project.clips.filter((x) => x.id === c.id || (c.linkId && x.linkId === c.linkId));
+  const restore = () =>
+    getState().edit((p) => {
+      for (const g of p.clips.filter((x) => group.some((y) => y.id === x.id))) {
+        if (!g.stabilizedFrom) continue;
+        Object.assign(g, { mediaId: g.stabilizedFrom.mediaId, in: g.stabilizedFrom.in, out: g.stabilizedFrom.out });
+        delete g.stabilizedFrom;
+      }
+    });
+  if (c.stabilizedFrom) restore();
+  if (strength === null) return;
+  const base = getState().project.clips.find((x) => x.id === c.id)!;
+  const m = findMedia(getState().project, base.mediaId);
+  if (!m || m.kind !== 'video') return;
+  const len = Math.abs(base.out - base.in);
+  getState().toast(`Stabilizing ${len.toFixed(0)}s of footage… this can take a while for long clips`);
+  try {
+    const info = await bridge().derive({ kind: 'stabilize', path: m.path, start: Math.min(base.in, base.out), duration: len, fps: m.fps, strength });
+    const stab = addDerived(info);
+    getState().edit((p) => {
+      for (const g of p.clips.filter((x) => group.some((y) => y.id === x.id))) {
+        const l = g.out - g.in;
+        g.stabilizedFrom = { mediaId: g.mediaId, in: g.in, out: g.out, strength };
+        g.mediaId = stab.id;
+        g.in = 0;
+        g.out = Math.min(l, stab.duration || l);
+      }
+    });
+    getState().toast('Clip stabilized', 'success');
+  } catch (e) {
+    getState().toast(`Stabilize failed: ${errText(e)}`, 'error');
+  }
+}
+
+/** Put a removed piece back at the playhead, pushing everything after it. */
+export function restorePiece(id: string, at?: number) {
+  const s = getState();
+  const piece = s.project.removed?.find((r) => r.id === id);
+  const m = piece && findMedia(s.project, piece.mediaId);
+  if (!piece || !m) return;
+  const t = snapToFrame(at ?? s.playhead, s.project.fps);
+  const track = m.kind === 'audio' ? tracksOfKind(s.project, 'audio')[0] : tracksOfKind(s.project, 'video').slice(-1)[0];
+  let ids: string[] = [];
+  s.edit((p) => {
+    rippleInsertGap(p, t, piece.out - piece.in);
+    ids = placeMedia(p, findMedia(p, m.id)!, track.id, t, { in: piece.in, out: piece.out });
+    p.removed = (p.removed ?? []).filter((r) => r.id !== id);
+  });
+  s.set('selection', ids);
 }
 
 export function addBlurBoxAtPlayhead() {
@@ -469,7 +547,42 @@ export function removeDeadSpace(ranges: [number, number][], cutTracks: string[])
   const s = getState();
   let removed = 0;
   s.edit((p) => {
-    removed = rippleRemoveRanges(p, ranges, new Set(cutTracks));
+    // remember what is cut (from the video, or the audio if there is no video) so it can be put back
+    const pieces: RemovedPiece[] = [];
+    const trackSet = new Set(cutTracks);
+    for (const [a, b] of ranges) {
+      const under = p.clips.filter((c) => trackSet.has(c.trackId) && !c.effect && !c.text && c.start < b && clipEnd(c) > a);
+      const pick = under.find((c) => findTrack(p, c.trackId)?.kind === 'video') ?? under[0];
+      if (!pick) continue;
+      const s0 = srcAt(pick, Math.max(a, pick.start));
+      const s1 = srcAt(pick, Math.min(b, clipEnd(pick)));
+      pieces.push({ id: uid('rm'), mediaId: pick.mediaId, in: Math.min(s0, s1), out: Math.max(s0, s1), at: a });
+    }
+    removed = rippleRemoveRanges(p, ranges, trackSet);
+    p.removed = [...pieces, ...(p.removed ?? [])].slice(0, 500);
   });
   s.toast(`Removed ${removed.toFixed(1)}s of dead space. Drag clip edges to bring any of it back.`, 'success');
+}
+
+// ---------- export (runs in the background) ----------
+
+export async function runExportJob(job: import('./lib/bridge').ExportJob) {
+  const s = getState();
+  if (s.exportState.running) return;
+  s.set('exportState', { running: true, fraction: 0, message: 'Starting', done: null });
+  const off = bridge().onExportProgress((p) =>
+    getState().set('exportState', { ...getState().exportState, fraction: p.fraction, message: p.message ?? getState().exportState.message }),
+  );
+  try {
+    const r = await bridge().startExport(job);
+    getState().set('exportState', { running: false, fraction: 1, message: 'Export finished', done: r.outFile });
+    getState().toast(`Export finished: ${r.outFile.split(/[\\/]/).pop()}`, 'success');
+  } catch (e) {
+    const msg = errText(e);
+    const cancelled = /cancel/i.test(msg);
+    if (!cancelled) getState().toast(`Export failed: ${msg}`, 'error');
+    getState().set('exportState', { running: false, fraction: 0, message: cancelled ? 'Cancelled' : 'Failed', done: null });
+  } finally {
+    off();
+  }
 }

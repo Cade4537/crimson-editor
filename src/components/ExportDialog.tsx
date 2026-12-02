@@ -7,6 +7,7 @@ import { projectDuration } from '../model/ops';
 import { shortTime } from '../lib/format';
 import { projectPages } from '../lib/captions';
 import { prepareExport } from '../lib/exportPrep';
+import { runExportJob } from '../actions';
 
 interface Preset {
   id: string;
@@ -36,18 +37,19 @@ export default function ExportDialog() {
   const [opts, setOpts] = useState<ExportOptions>({ codec: 'h264', encoder: 'gpu', quality: 'high' });
   const [useBitrate, setUseBitrate] = useState(false);
   const [bitrate, setBitrate] = useState(16000);
-  const [running, setRunning] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [message, setMessage] = useState('');
-  const [done, setDone] = useState<string | null>(null);
+  const exportState = useStore((s) => s.exportState);
+  const running = exportState.running;
+  const progress = exportState.fraction;
+  const message = exportState.message;
+  const done = exportState.done;
   const hasCaptions = !!project.captions?.enabled && projectPages(project).length > 0;
   const [burnCaptions, setBurnCaptions] = useState(true);
   const hasInOut = inPoint != null || outPoint != null;
 
-  useEffect(() => bridge().onExportProgress((p) => {
-    setProgress(p.fraction);
-    if (p.message) setMessage(p.message);
-  }), []);
+  // a finished export is shown once; opening the window again starts fresh
+  useEffect(() => () => {
+    if (!getState().exportState.running) getState().set('exportState', { running: false, fraction: 0, message: '', done: null });
+  }, []);
 
   const start = range === 'inout' && hasInOut ? Math.max(0, inPoint ?? 0) : 0;
   const end = range === 'inout' && hasInOut ? Math.min(duration, outPoint ?? duration) : duration;
@@ -61,36 +63,23 @@ export default function ExportDialog() {
     if (!out) return;
     const p = PRESETS.find((x) => x.id === preset)!;
     const proj = p.w && p.h ? { ...project, width: p.w, height: p.h } : project;
-    setRunning(true);
-    setProgress(0);
-    setMessage('Starting');
-    setDone(null);
-    try {
-      const prep = prepareExport(proj);
-      const r = await bridge().startExport({
-        project: prep.project,
-        masks: prep.masks,
-        outFile: out,
-        range: [start, end],
-        audioOnly,
-        captions: proj.captions?.enabled && burnCaptions ? { pages: projectPages(proj), style: proj.captions.style } : undefined,
-        opts: { ...opts, bitrate: useBitrate ? bitrate : undefined },
-      });
-      setDone(r.outFile);
-      getState().toast('Export finished', 'success');
-    } catch (e) {
-      const msg = (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
-      if (!/cancel/i.test(msg)) getState().toast(`Export failed: ${msg}`, 'error');
-      setMessage(/cancel/i.test(msg) ? 'Cancelled' : 'Failed');
-    } finally {
-      setRunning(false);
-    }
+    const prep = prepareExport(proj);
+    runExportJob({
+      project: prep.project,
+      masks: prep.masks,
+      outFile: out,
+      range: [start, end],
+      audioOnly,
+      captions: proj.captions?.enabled && burnCaptions ? { pages: projectPages(proj), style: proj.captions.style } : undefined,
+      opts: { ...opts, bitrate: useBitrate ? bitrate : undefined },
+    });
   };
 
   const footer = running ? (
     <>
       <span className="left">{message} · {Math.round(progress * 100)}%</span>
       <button onClick={() => bridge().cancelExport()}>Cancel</button>
+      <button onClick={() => set('dialog', null)}>Keep editing</button>
     </>
   ) : done ? (
     <>
@@ -107,7 +96,7 @@ export default function ExportDialog() {
   );
 
   return (
-    <Dialog title="Export" footer={footer} wide onClose={running ? () => {} : undefined}>
+    <Dialog title="Export" footer={footer} wide>
       <fieldset disabled={running} style={{ border: 'none', padding: 0, margin: 0 }}>
         {!audioOnly && (
           <div className="preset-grid">

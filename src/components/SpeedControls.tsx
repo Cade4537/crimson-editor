@@ -3,7 +3,7 @@ import { useStore, getState } from '../store';
 import type { Clip, SpeedPoint } from '../model/types';
 import { clipDuration } from '../model/types';
 import { setClipSpeed } from '../model/ops';
-import { freezeFrame, reverseClip } from '../actions';
+import { freezeFrame, reverseClip, stabilizeClip } from '../actions';
 
 export const RAMP_PRESETS: { name: string; ramp: SpeedPoint[] }[] = [
   { name: 'Montage', ramp: [{ u: 0, v: 2 }, { u: 0.3, v: 2 }, { u: 0.45, v: 0.5 }, { u: 0.55, v: 0.5 }, { u: 0.7, v: 2 }, { u: 1, v: 2 }] },
@@ -130,6 +130,14 @@ export default function SpeedControls({ clip }: { clip: Clip }) {
       <div className="row" style={{ marginBottom: 12 }}>
         <button title="Play this clip backwards (Ctrl+R). Press again to undo." className={clip.reversedFrom ? 'active' : ''} onClick={reverseClip}>⟲ Reverse</button>
         <button title="Hold the frame at the playhead for 2 seconds (Shift+F)" onClick={() => freezeFrame()}>❄ Freeze frame</button>
+      </div>
+      <div className="field">
+        <label><span>Stabilize (shaky handheld or drone footage)</span></label>
+        <div className="seg">
+          {([['Off', null], ['Light', 0.25], ['Medium', 0.5], ['Strong', 0.9]] as const).map(([name, v]) => (
+            <button key={name} className={(clip.stabilizedFrom?.strength ?? null) === v ? 'active' : ''} onClick={() => stabilizeClip(v)}>{name}</button>
+          ))}
+        </div>
       </div>
     </>
   );

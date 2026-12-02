@@ -48,6 +48,8 @@ interface State {
   /** Proxy build progress per media path, 0..1. */
   proxyProgress: Record<string, number>;
   updateReady: string | null;
+  /** Export running in the background (the Export window can be closed meanwhile). */
+  exportState: { running: boolean; fraction: number; message: string; done: string | null };
 
   edit(fn: (p: Project) => void): void;
   beginGesture(): void;
@@ -100,6 +102,7 @@ export const useStore = create<State>((set, get) => ({
   useProxies: true,
   proxyProgress: {},
   updateReady: null,
+  exportState: { running: false, fraction: 0, message: '', done: null },
 
   edit(fn) {
     const { project, past } = get();

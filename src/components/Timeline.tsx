@@ -1,15 +1,15 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore, getState } from '../store';
 import type { Clip, MediaItem, Project, Track } from '../model/types';
-import { clipEnd, clipDuration, speedAt, srcAt } from '../model/types';
+import { clipEnd, clipDuration, speedAt, srcAt, timeAtSrc } from '../model/types';
 import {
   addTrack, findClip, findMedia, moveClips, placeMedia, projectDuration, removeTrack, rippleTrim as rippleTrimOp, snap, snapPoints, splitAt, trimClip, withLinked,
 } from '../model/ops';
 import { cachedImage, loadPeaks, peaksReady } from '../lib/media';
 import { clamp, shortTime, snapToFrame } from '../lib/format';
-import { importPaths, splitAtPlayhead, deleteSelection, closeGapsOnSelectedTracks, addBlurBoxAtPlayhead, addTextAtPlayhead } from '../actions';
+import { importPaths, splitAtPlayhead, deleteSelection, closeGapsOnSelectedTracks, addBlurBoxAtPlayhead, addTextAtPlayhead, restorePiece } from '../actions';
 import { TEXT_TEMPLATES } from '../lib/text';
-import { MEDIA_DRAG_TYPE } from './MediaBin';
+import { MEDIA_DRAG_TYPE, PIECE_DRAG_TYPE } from './MediaBin';
 import { projectPages } from '../lib/captions';
 import { keyframeTimes } from '../model/anim';
 import { projectTransitions, transitionLabel } from '../lib/transitions';
@@ -138,6 +138,15 @@ const ClipView = memo(function ClipView({ clip, media, kind, zoom, scrollX, view
       }
     }
 
+    // Beat ticks
+    if (media.beats?.length) {
+      g.fillStyle = 'rgba(255, 211, 77, 0.85)';
+      for (const b of media.beats) {
+        const bx = (timeAtSrc(clip, b) - clip.start) * zoom - x0;
+        if (bx >= 0 && bx <= drawW) g.fillRect(Math.round(bx), 0, 1, h);
+      }
+    }
+
     // Speed ramp curve (log scale, middle line = normal speed)
     if (clip.ramp && clip.ramp.length >= 2) {
       g.strokeStyle = '#ffd34d';
@@ -194,6 +203,7 @@ const ClipView = memo(function ClipView({ clip, media, kind, zoom, scrollX, view
   if (clip.ramp && clip.ramp.length >= 2) badges.push('Ramp');
   else if (clip.speed && Math.abs(clip.speed - 1) > 1e-3) badges.push(`${Math.round(clip.speed * 100) / 100}×`);
   if (clip.reversedFrom) badges.push('Reversed');
+  if (clip.stabilizedFrom) badges.push('Stable');
   if (clip.look) badges.push('Color');
   if (clip.fx && Object.values(clip.fx).some((v) => (v ?? 0) > 0)) badges.push('FX');
   if (clip.mask) badges.push('Mask');
@@ -201,7 +211,7 @@ const ClipView = memo(function ClipView({ clip, media, kind, zoom, scrollX, view
   if (clip.linkId) badges.push('🔗');
 
   return (
-    <div className={cls} style={{ left, width }} onPointerDown={(e) => onPointerDown(e, clip, 'move')}>
+    <div className={cls} style={{ left, width, ...(clip.labelColor ? { borderColor: clip.labelColor, boxShadow: `inset 0 3px 0 ${clip.labelColor}` } : {}) }} onPointerDown={(e) => onPointerDown(e, clip, 'move')}>
       {drawW > 0 && <canvas ref={canvasRef} style={{ left: x0, width: drawW }} />}
       {width > 30 && <div className="label" style={{ left: Math.max(5, x0 + 5) }}>{clip.text ? `T ${clip.text.text.split('\n')[0]}` : isFx ? (clip.effect!.type === 'blur' ? '◫ Blur box' : '▦ Pixelate box') : media?.name ?? 'Missing media'}</div>}
       {kfs.map((kt) => {
@@ -546,7 +556,7 @@ export default function Timeline() {
 
   // ----- dropping media onto tracks -----
   const onDragOver = (e: React.DragEvent, t: Track) => {
-    if (e.dataTransfer.types.includes(MEDIA_DRAG_TYPE) || e.dataTransfer.types.includes('Files')) {
+    if (e.dataTransfer.types.includes(MEDIA_DRAG_TYPE) || e.dataTransfer.types.includes(PIECE_DRAG_TYPE) || e.dataTransfer.types.includes('Files')) {
       e.preventDefault();
       setDropTrack(t.id);
     }
@@ -555,6 +565,11 @@ export default function Timeline() {
     e.preventDefault();
     setDropTrack(null);
     const time = snapToFrame(timeAt(e.clientX), project.fps);
+    const piece = e.dataTransfer.getData(PIECE_DRAG_TYPE);
+    if (piece) {
+      restorePiece(piece, time);
+      return;
+    }
     const id = e.dataTransfer.getData(MEDIA_DRAG_TYPE);
     if (id) {
       const s = getState();

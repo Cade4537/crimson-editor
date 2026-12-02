@@ -1,6 +1,6 @@
 # Crimson Editor progress
 
-**Overall: 75%** (as of v0.6.0)
+**Overall: 80%** (as of v0.7.0)
 
 Each plan section has a weight for how much work it is. Its share of the total counts toward the percentage by how much of it is done.
 
@@ -8,8 +8,8 @@ Each plan section has a weight for how much work it is. Its share of the total c
 |---|---|---|---|
 | Media | 4 | 100% | |
 | Timeline and editing | 8 | 100% | |
-| Media visualization | 5 | 75% | Beat detection, beat snapping, color labels still to do |
-| Dead space removal | 4 | 92% | Removed sections panel still to do |
+| Media visualization | 5 | 100% | |
+| Dead space removal | 4 | 100% | |
 | Horizontal to vertical | 3 | 100% | |
 | Subtitles (local AI) | 6 | 90% | Runs on the CPU; GPU speedup and more animation styles still to do |
 | Keyframes and speed | 8 | 100% | |
@@ -17,17 +17,20 @@ Each plan section has a weight for how much work it is. Its share of the total c
 | Masking and compositing | 5 | 75% | Keyframed masks, picture in picture border and shadow still to do |
 | Background removal | 6 | 0% | |
 | Motion tracking | 6 | 0% | |
-| Stabilization | 3 | 0% | |
+| Stabilization | 3 | 85% | Rolling shutter correction and a live preview of the strength still to do |
 | Text, stickers, overlays | 6 | 85% | Built in sticker pack and looping text animations still to do |
 | Effects and filters | 6 | 75% | LUT import, lens flare and body outline still to do |
 | Audio | 2 | 100% | |
 | Preview player | 5 | 85% | Needs the GPU (WebGL) renderer once effects arrive |
-| Export | 5 | 85% | Background export queue still to do |
+| Export | 5 | 100% | |
 | Project handling | 3 | 100% | |
 | Shortcuts | 2 | 100% | |
 | Look and distribution | 3 | 85% | Bundled AI models still to do |
 
 ## Release log
+
+### v0.7.0 (80%)
+Beat detection: select a music clip and press Detect beats; beats show as ticks on the clip, and clips, cuts and the playhead snap to them (tested at 100, 120 and 140 BPM, and it says so when a track has no clear beat). Stabilize: Light, Medium or Strong on shaky clips (two pass vidstab with a slight auto zoom; Off restores the original); in testing it cut frame to frame shake by 57 percent. Removed tab in the media panel: every piece cut by dead space removal is listed with a thumbnail and can be dragged back onto the timeline or put back at the playhead. Color labels for clips. Exports run in the background: close the Export window and keep editing while a progress chip shows in the title bar.
 
 ### v0.6.0 (75%)
 Color: 10 one tap filters (Cinematic, Vivid, Warm, Cool, Vintage, Faded, Black & white, Noir, Portrait, Food) with strength, plus brightness, contrast, saturation and temperature. Effects: blur, camera shake, VHS, glitch and vignette. Masks: box, rounded, circle, heart, star, split and filmstrip with soft edge and invert. Blend modes: multiply, screen, overlay, darken, lighten, difference and add. Text: T or the Text menu adds titles, lower thirds, sponsor credits, chapters, end cards and caption boxes in Montserrat, Bebas Neue or Inter, with color, outline, background box, alignment, fade/pop/slide/typewriter in and out, and keyframes; drag text in the preview. Exported text and captions now match the preview size exactly (captions used to export slightly smaller).
