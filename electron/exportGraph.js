@@ -530,7 +530,7 @@ function videoChunkArgs(project, chunk, outFile, opts) {
         if (m && !m.missing && m.hasVideo) {
           const win = clipWindow(ext, { start: clip.start, end: clip.start + d });
           if (m.kind === 'image') args.push('-loop', '1', '-framerate', String(fps), '-t', num(win.read), '-i', m.path);
-          else args.push('-ss', num(win.seek), '-t', num(win.read), '-i', m.path);
+          else args.push(...(m.alpha ? ['-c:v', 'libvpx-vp9'] : []), '-ss', num(win.seek), '-t', num(win.read), '-i', m.path);
           const { parts, x, y } = layerFilters(ext, m, W, H, `${inputs++}:v`, `${label}l`, win, fps);
           filters.push(...parts);
           filters.push(`[${label}c][${label}l]overlay=x=${x}:y=${y}:eof_action=${side === 'a' ? 'repeat' : 'pass'}:format=auto,format=yuv420p,settb=AVTB[${label}]`);
@@ -544,7 +544,7 @@ function videoChunkArgs(project, chunk, outFile, opts) {
     }
     const win = clipWindow(clip, chunk);
     if (media.kind === 'image') args.push('-loop', '1', '-framerate', String(fps), '-t', num(win.read), '-i', media.path);
-    else args.push('-ss', num(win.seek), '-t', num(win.read), '-i', media.path);
+    else args.push(...(media.alpha ? ['-c:v', 'libvpx-vp9'] : []), '-ss', num(win.seek), '-t', num(win.read), '-i', media.path);
     const videoInput = inputs++;
     let maskLabel;
     if (clip._maskFile) {

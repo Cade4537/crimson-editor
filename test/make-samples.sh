@@ -13,5 +13,10 @@ cd "$OUT"
 # A long recording with sparse keyframes (like OBS) and a quiet gap every 6 seconds.
 [ -f long.mp4 ] || ffmpeg -v error -y -f lavfi -i "testsrc2=s=1280x720:r=60:d=150" -f lavfi -i "sine=f=330:d=150" \
   -af "volume='if(lt(mod(t,6),1.2),0,1)':eval=frame" -c:v libx264 -preset ultrafast -g 600 -pix_fmt yuv420p -c:a aac -shortest long.mp4
-echo "$OUT" > /dev/null
+# a yellow square moving over a test pattern, for motion tracking
+[ -f moving.mp4 ] || ffmpeg -v error -y -f lavfi -i "testsrc2=s=1280x720:r=30:d=4" -f lavfi -i "color=c=yellow:s=120x120:d=4" \
+  -filter_complex "[1:v]drawbox=x=30:y=30:w=60:h=60:color=black:t=fill[sq];[0:v][sq]overlay=x='200+700*t/4':y='150+300*sin(t*1.5)'" -c:v libx264 -pix_fmt yuv420p moving.mp4
+# a red square moving over a green screen, for keying
+[ -f greenscreen.mp4 ] || ffmpeg -v error -y -f lavfi -i "color=c=0x00b140:s=1280x720:r=30:d=3" -f lavfi -i "color=c=red:s=240x240:d=3" \
+  -filter_complex "[0][1]overlay=x='200+200*t':y=240" -c:v libx264 -pix_fmt yuv420p greenscreen.mp4
 echo "$OUT"

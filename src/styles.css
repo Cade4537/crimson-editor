@@ -280,3 +280,11 @@ label.color input[type='color'] { width: 28px; height: 22px; padding: 0; border:
 .removed-thumb { width: 64px; height: 36px; flex: none; background: #000 center / cover no-repeat; border-radius: 3px; }
 .removed-meta { flex: 1; min-width: 0; font-size: 12px; }
 .removed-meta .hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.track-btn { width: 100%; margin: 4px 0 10px; }
+
+.progress-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.progress-row .bar { flex: 1; height: 6px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
+.progress-row .bar > div { height: 100%; background: var(--accent); transition: width 0.2s; }
+.field .slider { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; font-size: 12px; }
+.field input[type='color'] { width: 34px; height: 26px; padding: 0; border: none; background: none; }

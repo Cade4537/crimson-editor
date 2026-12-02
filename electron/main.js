@@ -7,6 +7,8 @@ const media = require('./media');
 const { runExport, cancelExport } = require('./export');
 const whisper = require('./whisper');
 const beats = require('./beats');
+const cutout = require('./cutout');
+const { trackBox } = require('./track');
 
 const isDev = !app.isPackaged && process.argv.includes('--dev');
 const MEDIA_SCHEME = 'crimson-media';
@@ -281,6 +283,48 @@ ipcMain.handle('media:derive', async (_e, { kind, path: file, at, start, duratio
   info.name = `${path.basename(file).replace(/\.[^.]+$/, '')} (${kind === 'freeze' ? 'freeze frame' : kind === 'stabilize' ? 'stabilized' : 'reversed'})${path.extname(out)}`;
   return info;
 });
+
+ipcMain.handle('media:track', async (_e, opts) => {
+  if (!isAllowed(opts.path)) throw new Error('File not imported');
+  let last = 0;
+  return trackBox(opts, (f) => {
+    if (f - last >= 0.02 || f === 1) {
+      last = f;
+      send('media:track-progress', f);
+    }
+  });
+});
+
+// Background removal (local AI) and green screen keying make a transparent copy of the clip's footage.
+ipcMain.handle('media:cutout-models', async () =>
+  Object.fromEntries(Object.entries(cutout.MODELS).map(([id, m]) => [id, { label: m.label, sizeMB: m.sizeMB, ready: cutout.modelReady(app.getPath('userData'), id) }])));
+ipcMain.handle('media:cutout', async (_e, opts) => {
+  if (!isAllowed(opts.path)) throw new Error('File not imported');
+  const dir = path.join(cacheRoot(), 'derived');
+  fs.mkdirSync(dir, { recursive: true });
+  const scale = Math.min(1, 1920 / Math.max(opts.width, opts.height));
+  const even = (v) => Math.max(2, 2 * Math.round((v * scale) / 2));
+  const job = { ...opts, width: even(opts.width), height: even(opts.height), userData: app.getPath('userData') };
+  const params = opts.mode === 'ai' ? opts.model : `${opts.color.replace('#', '')}-${Math.round(opts.similarity * 100)}-${Math.round(opts.blend * 100)}`;
+  job.out = path.join(dir, `${media.cacheKey(opts.path)}-cutout-${params}-${Math.round(opts.start * 1000)}-${Math.round(opts.duration * 1000)}.webm`);
+  if (!fs.existsSync(job.out)) {
+    let last = -1;
+    const progress = (p) => {
+      if (p.fraction - last >= 0.01 || p.fraction >= 1 || p.stage === 'download') {
+        last = p.fraction;
+        send('media:cutout-progress', { path: opts.path, ...p });
+      }
+    };
+    if (opts.mode === 'ai') await cutout.removeBackground(job, progress);
+    else await cutout.keyColor(job, progress);
+  }
+  allow(job.out);
+  const info = await media.probe(job.out);
+  info.alpha = true;
+  info.name = `${path.basename(opts.path).replace(/\.[^.]+$/, '')} (${opts.mode === 'ai' ? 'cutout' : 'keyed'}).webm`;
+  return info;
+});
+ipcMain.handle('media:cutout-cancel', async (_e, file) => cutout.cancel(file));
 
 ipcMain.handle('media:beats', async (_e, file) => {
   if (!isAllowed(file)) throw new Error('File not imported');

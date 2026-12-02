@@ -47,6 +47,8 @@ interface State {
   useProxies: boolean;
   /** Proxy build progress per media path, 0..1. */
   proxyProgress: Record<string, number>;
+  /** Background removal in progress. */
+  cutoutBusy: { path: string; stage: string; fraction: number; provider?: string } | null;
   updateReady: string | null;
   /** Export running in the background (the Export window can be closed meanwhile). */
   exportState: { running: boolean; fraction: number; message: string; done: string | null };
@@ -101,6 +103,7 @@ export const useStore = create<State>((set, get) => ({
   rippleTrim: true,
   useProxies: true,
   proxyProgress: {},
+  cutoutBusy: null,
   updateReady: null,
   exportState: { running: false, fraction: 0, message: '', done: null },
 

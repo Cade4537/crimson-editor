@@ -3,7 +3,7 @@ import { useStore, getState } from '../store';
 import type { AnimProp, Clip, Ease, FrameMode, Project } from '../model/types';
 import { clipEnd } from '../model/types';
 import SpeedControls from './SpeedControls';
-import { detectBeatsFor } from '../actions';
+import { detectBeatsFor, trackSelected } from '../actions';
 import TransitionControls from './TransitionControls';
 import LookControls from './LookControls';
 import { FONTS } from '../lib/text';
@@ -181,6 +181,7 @@ function ClipInspector({ clip, project }: { clip: Clip; project: Project }) {
           <AnimSlider clip={clip} prop="rotation" targets={targets} label="Rotation" min={-180} max={180} step={0.5} format={(v) => `${Math.round(v * 10) / 10}°`} />
           <AnimSlider clip={clip} prop="opacity" targets={targets} label="Opacity" min={0} max={1} step={0.01} format={pct} />
           <EaseRow clip={clip} targets={targets} />
+          {media?.kind === 'image' && <button className="track-btn" title="Pin this image to something moving in the video under it" onClick={trackSelected}>◎ Track motion from the playhead</button>}
           <div className="row" style={{ marginBottom: 12 }}>
             <button className={clip.mirror ? 'active' : ''} onClick={() => edit(setAll((c) => (c.mirror = !clip.mirror)))}>Mirror</button>
             <button onClick={() => edit(setAll(resetTransform))}>Reset</button>
@@ -290,6 +291,7 @@ function TextInspector({ clip, project }: { clip: Clip; project: Project }) {
       <AnimSlider clip={clip} prop="rotation" targets={targets} label="Rotation" min={-180} max={180} step={0.5} format={(v) => `${Math.round(v * 10) / 10}°`} />
       <AnimSlider clip={clip} prop="opacity" targets={targets} label="Opacity" min={0} max={1} step={0.01} format={pct} />
       <EaseRow clip={clip} targets={targets} />
+      <button className="track-btn" title="Follow whatever is under this from the playhead to the end of the clip; its position gets keyframes" onClick={trackSelected}>◎ Track motion from the playhead</button>
     </>
   );
 }
@@ -329,7 +331,8 @@ function EffectInspector({ clip, project }: { clip: Clip; project: Project }) {
         <AnimSlider clip={clip} prop="y" targets={targets} label="Position Y" min={-0.5} max={0.5} step={0.001} format={pct} />
       </div>
       <EaseRow clip={clip} targets={targets} />
-      <div className="hint">To follow something moving: put the playhead where it starts, press ◆ on X and Y, then move the playhead and drag the box. A keyframe is added each time.</div>
+      <button className="track-btn" title="Follow whatever is under this from the playhead to the end of the clip; its position gets keyframes" onClick={trackSelected}>◎ Track motion from the playhead</button>
+      <div className="hint">Track motion follows the picture under the box automatically. You can also do it by hand: press ◆ on X and Y, move the playhead and drag the box.</div>
     </>
   );
 }

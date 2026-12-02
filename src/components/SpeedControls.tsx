@@ -1,9 +1,10 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore, getState } from '../store';
 import type { Clip, SpeedPoint } from '../model/types';
 import { clipDuration } from '../model/types';
 import { setClipSpeed } from '../model/ops';
-import { freezeFrame, reverseClip, stabilizeClip } from '../actions';
+import { cutoutClip, freezeFrame, reverseClip, stabilizeClip } from '../actions';
+import { bridge } from '../lib/bridge';
 
 export const RAMP_PRESETS: { name: string; ramp: SpeedPoint[] }[] = [
   { name: 'Montage', ramp: [{ u: 0, v: 2 }, { u: 0.3, v: 2 }, { u: 0.45, v: 0.5 }, { u: 0.55, v: 0.5 }, { u: 0.7, v: 2 }, { u: 1, v: 2 }] },
@@ -139,6 +140,65 @@ export default function SpeedControls({ clip }: { clip: Clip }) {
           ))}
         </div>
       </div>
+      <CutoutControls clip={clip} />
     </>
+  );
+}
+
+const KEY_COLORS = { green: '#00b140', blue: '#0047bb' } as const;
+
+/** Background removal (local AI) and green or blue screen keying. */
+function CutoutControls({ clip }: { clip: Clip }) {
+  const busy = useStore((s) => s.cutoutBusy);
+  const [models, setModels] = useState<Record<string, { label: string; sizeMB: number; ready: boolean }>>({});
+  const cur = clip.cutoutFrom?.settings;
+  const [color, setColor] = useState(cur?.mode === 'key' ? cur.color : KEY_COLORS.green);
+  const [similarity, setSimilarity] = useState(cur?.mode === 'key' ? cur.similarity : 0.12);
+  const [blend, setBlend] = useState(cur?.mode === 'key' ? cur.blend : 0.08);
+  useEffect(() => {
+    bridge().cutoutModels().then(setModels).catch(() => {});
+  }, [busy]);
+  const key = (c = color, sim = similarity, bl = blend) => cutoutClip({ mode: 'key', color: c, similarity: sim, blend: bl });
+  const choice = !cur ? 'off' : cur.mode === 'ai' ? cur.model : 'key';
+  const size = (id: string) => (models[id] && !models[id].ready ? ` (${Math.round(models[id].sizeMB)} MB download)` : '');
+  if (busy) {
+    const what = busy.stage === 'download' ? 'Downloading the model' : busy.stage === 'key' ? 'Keying' : 'Removing background';
+    return (
+      <div className="field">
+        <label><span>Background</span></label>
+        <div className="progress-row">
+          <div className="bar"><div style={{ width: `${Math.round(busy.fraction * 100)}%` }} /></div>
+          <span>{what} {Math.round(busy.fraction * 100)}%{busy.provider === 'dml' ? ' (graphics card)' : ''}</span>
+          <button onClick={() => bridge().cancelCutout(busy.path)}>Cancel</button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="field">
+      <label><span>Background</span></label>
+      <div className="seg">
+        <button className={choice === 'off' ? 'active' : ''} onClick={() => cutoutClip(null)}>Keep</button>
+        <button title={`Local AI cutout that works on most subjects${size('fast')}`} className={choice === 'fast' ? 'active' : ''} onClick={() => cutoutClip({ mode: 'ai', model: 'fast' })}>Cut out</button>
+        <button title={`Sharper edges around people${size('people')}`} className={choice === 'people' ? 'active' : ''} onClick={() => cutoutClip({ mode: 'ai', model: 'people' })}>Cut out people</button>
+        <button title="Key out a green or blue screen" className={choice === 'key' ? 'active' : ''} onClick={() => key()}>Screen key</button>
+      </div>
+      {choice === 'key' && (
+        <>
+          <div className="row" style={{ marginTop: 8 }}>
+            <button className={color === KEY_COLORS.green ? 'active' : ''} onClick={() => { setColor(KEY_COLORS.green); key(KEY_COLORS.green); }}>Green</button>
+            <button className={color === KEY_COLORS.blue ? 'active' : ''} onClick={() => { setColor(KEY_COLORS.blue); key(KEY_COLORS.blue); }}>Blue</button>
+            <input type="color" title="Pick the exact screen color" value={color} onChange={(e) => setColor(e.target.value)} onBlur={() => key()} />
+          </div>
+          <label className="slider"><span>Strength {Math.round(similarity * 100)}</span>
+            <input type="range" min={0.01} max={0.5} step={0.01} value={similarity} onChange={(e) => setSimilarity(Number(e.target.value))} onPointerUp={(e) => key(color, Number((e.target as HTMLInputElement).value))} />
+          </label>
+          <label className="slider"><span>Soft edges {Math.round(blend * 100)}</span>
+            <input type="range" min={0} max={0.4} step={0.01} value={blend} onChange={(e) => setBlend(Number(e.target.value))} onPointerUp={(e) => key(color, similarity, Number((e.target as HTMLInputElement).value))} />
+          </label>
+        </>
+      )}
+      {choice !== 'off' && choice !== 'key' && <div className="hint">Runs on this PC. Put a background on the track below to see it through.</div>}
+    </div>
   );
 }

@@ -24,6 +24,8 @@ export interface SpeechModel {
   english: boolean;
   downloaded: boolean;
 }
+export type CutoutOpts = { mode: 'ai'; model: 'fast' | 'people' } | { mode: 'key'; color: string; similarity: number; blend: number };
+
 export interface SubsProgress {
   stage: 'download' | 'transcribe';
   path?: string;
@@ -56,7 +58,13 @@ export interface CrimsonBridge {
   pickMedia(): Promise<string[]>;
   probe(paths: string[]): Promise<ProbeResult[]>;
   analyze(info: ProbeInfo): Promise<boolean>;
+  track(opts: { path: string; start: number; duration: number; box: { x: number; y: number; w: number; h: number }; fps?: number }): Promise<{ t: number; x: number; y: number; score: number }[]>;
+  onTrackProgress(fn: (f: number) => void): Unsub;
   detectBeats(file: string): Promise<{ bpm: number; beats: number[] }>;
+  cutout(opts: CutoutOpts & { path: string; start: number; duration: number; fps: number; width: number; height: number }): Promise<ProbeInfo>;
+  cutoutModels(): Promise<Record<string, { label: string; sizeMB: number; ready: boolean }>>;
+  cancelCutout(path: string): Promise<boolean>;
+  onCutoutProgress(fn: (p: { path: string; stage: 'download' | 'cutout' | 'key'; fraction: number; provider?: string }) => void): Unsub;
   derive(opts: { kind: 'freeze' | 'reverse' | 'stabilize'; path: string; at?: number; start?: number; duration?: number; fps?: number; strength?: number }): Promise<ProbeInfo>;
   makeProxy(info: ProbeInfo): Promise<string | null>;
   onProxyProgress(fn: (p: { path: string; fraction: number }) => void): Unsub;

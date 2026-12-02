@@ -1,6 +1,6 @@
 // Commands used by buttons, menus and keyboard shortcuts.
 import { bridge } from './lib/bridge';
-import type { ProbeInfo } from './lib/bridge';
+import type { CutoutOpts, ProbeInfo } from './lib/bridge';
 import { getState } from './store';
 import {
   addBlurBox, addTextClip, findTrack, makeClip, closeGaps, deleteClips, rippleInsertGap, videoLayersAt, findClip, findMedia, linkClips, moveClips, newProject, pasteClips, placeMedia,
@@ -9,7 +9,10 @@ import {
 import type { MediaItem, Project, RemovedPiece } from './model/types';
 import { clipEnd, srcAt, timeAtSrc } from './model/types';
 import { engine } from './lib/playback';
-import { DEFAULT_TEXT, TEXT_TEMPLATES } from './lib/text';
+import { DEFAULT_TEXT, TEXT_TEMPLATES, textBox } from './lib/text';
+import { effectBox, layerSize } from './lib/compose';
+import { resolveClip, upsertKeyframe } from './model/anim';
+import { shortTime } from './lib/format';
 import { clamp, snapToFrame } from './lib/format';
 
 // ---------- media ----------
@@ -29,6 +32,9 @@ export function listenForAnalysis() {
     if (u.peaks) patch.peaks = u.peaks;
     s.patchMedia((m) => m.path === u.path, patch);
   });
+  bridge().onCutoutProgress((p) => {
+    if (getState().cutoutBusy) getState().set('cutoutBusy', p);
+  });
   bridge().onProxyProgress(({ path, fraction }) => {
     const s = getState();
     const next = { ...s.proxyProgress };
@@ -40,7 +46,7 @@ export function listenForAnalysis() {
 
 /** Build the fast seeking preview copy for long videos in the background. */
 function buildProxy(info: ProbeInfo) {
-  if (info.kind !== 'video') return;
+  if (info.kind !== 'video' || info.alpha) return;
   bridge()
     .makeProxy(info)
     .then((proxy) => {
@@ -421,6 +427,91 @@ export async function detectBeatsFor(mediaId: string) {
   }
 }
 
+/** Where a video clip's picture sits in the frame (project pixels) at a timeline time. */
+function pictureRect(p: Project, c: import('./model/types').Clip, t: number) {
+  const r = resolveClip(c, t);
+  const m = findMedia(p, c.mediaId)!;
+  const { w, h } = layerSize(r.frame === 'blur' ? { ...r, frame: 'fit' } : r, m.width, m.height, p.width, p.height);
+  return { x: p.width / 2 + r.x * p.width - w / 2, y: p.height / 2 + r.y * p.height - h / 2, w, h };
+}
+
+/** The box a clip covers in the frame (project pixels). */
+function clipBox(p: Project, c: import('./model/types').Clip, t: number) {
+  const r = resolveClip(c, t);
+  if (r.effect) return effectBox(r, p.width, p.height, 1);
+  if (r.text) return textBox(r, p.width, p.height);
+  return pictureRect(p, c, t);
+}
+
+/**
+ * Motion tracking: follow what is under the selected blur box, text or image from the
+ * playhead to the end of the clip, and keyframe its position to stay on it.
+ */
+export async function trackSelected() {
+  const s = getState();
+  const p = s.project;
+  const target = p.clips.find((c) => c.id === s.selection[0]);
+  const t0 = snapToFrame(s.playhead, p.fps);
+  if (!target || t0 < target.start || t0 >= clipEnd(target)) {
+    s.toast('Select a blur box, text or image and put the playhead over it to track motion');
+    return;
+  }
+  // the footage underneath: the highest video clip below the target at the playhead
+  const order = p.tracks.filter((t) => t.kind === 'video').map((t) => t.id);
+  const below = videoLayersAt(p, t0).filter((c) => c.id !== target.id && !c.effect && !c.text && findMedia(p, c.mediaId)?.kind === 'video' && order.indexOf(c.trackId) > order.indexOf(target.trackId));
+  const v = below[below.length - 1];
+  if (!v) {
+    s.toast('No video under this clip to track');
+    return;
+  }
+  const m = findMedia(p, v.mediaId)!;
+  const t1 = Math.min(clipEnd(target), clipEnd(v));
+  const rect = pictureRect(p, v, t0);
+  const box = clipBox(p, target, t0);
+  const nb = { x: (box.x - rect.x) / rect.w, y: (box.y - rect.y) / rect.h, w: box.w / rect.w, h: box.h / rect.h };
+  if (nb.w <= 0.005 || nb.h <= 0.005 || nb.x + nb.w < 0 || nb.y + nb.h < 0 || nb.x > 1 || nb.y > 1) {
+    s.toast('Move the box over the thing you want to follow first');
+    return;
+  }
+  const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+  const sb = { x: clamp01(nb.x), y: clamp01(nb.y), w: Math.min(nb.w, 1 - clamp01(nb.x)), h: Math.min(nb.h, 1 - clamp01(nb.y)) };
+  const srcStart = srcAt(v, t0);
+  const srcLen = Math.abs(srcAt(v, t1) - srcStart);
+  s.toast(`Tracking ${(t1 - t0).toFixed(1)}s…`);
+  try {
+    const pts = await bridge().track({ path: m.proxy && s.useProxies ? m.proxy : m.path, start: srcStart, duration: srcLen, box: sb, fps: 30 });
+    const startCenter = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+    const startTarget = resolveClip(target, t0);
+    let lostAt: number | null = null;
+    getState().edit((d) => {
+      const tc = d.clips.find((c) => c.id === target.id);
+      const vc = d.clips.find((c) => c.id === v.id);
+      if (!tc || !vc) return;
+      // clear old position keyframes in the tracked stretch
+      const srcFrom = srcAt(tc, t0);
+      const srcTo = srcAt(tc, t1);
+      for (const prop of ['x', 'y'] as const) {
+        if (tc.keyframes?.[prop]) tc.keyframes[prop] = tc.keyframes[prop]!.filter((k) => k.t < srcFrom - 1e-3 || k.t > srcTo + 1e-3);
+      }
+      pts.forEach((pt, i) => {
+        if (i % 3 && i !== pts.length - 1) return; // a keyframe every 0.1 s is plenty
+        if (pt.score < 0.35 && lostAt === null) lostAt = timeAtSrc(vc, pt.t);
+        if (lostAt !== null) return;
+        const T = timeAtSrc(vc, pt.t);
+        const r = pictureRect(d, vc, T);
+        const cx = r.x + pt.x * r.w;
+        const cy = r.y + pt.y * r.h;
+        upsertKeyframe(tc, 'x', srcAt(tc, T), startTarget.x + (cx - startCenter.x) / d.width, 'linear');
+        upsertKeyframe(tc, 'y', srcAt(tc, T), startTarget.y + (cy - startCenter.y) / d.height, 'linear');
+      });
+    });
+    const lost = lostAt as number | null;
+    getState().toast(lost !== null ? `Tracked until ${shortTime(lost)}, then lost it. Move the box there and track again.` : 'Motion tracked. The position now follows it.', lost !== null ? 'info' : 'success');
+  } catch (e) {
+    getState().toast(`Tracking failed: ${errText(e)}`, 'error');
+  }
+}
+
 export function addTextAtPlayhead(template = 'Title') {
   const s = getState();
   const t = TEXT_TEMPLATES.find((x) => x.name === template) ?? TEXT_TEMPLATES[0];
@@ -470,6 +561,57 @@ export async function stabilizeClip(strength: number | null) {
     getState().toast('Clip stabilized', 'success');
   } catch (e) {
     getState().toast(`Stabilize failed: ${errText(e)}`, 'error');
+  }
+}
+
+/**
+ * Remove the background (local AI) or key out a green/blue screen. The clip switches to a
+ * transparent copy of its footage; null puts the original footage back.
+ */
+export async function cutoutClip(settings: CutoutOpts | null) {
+  const s = getState();
+  const c = targetVideoClip();
+  if (!c) {
+    s.toast('Select a video clip first');
+    return;
+  }
+  const group = s.project.clips.filter((x) => x.id === c.id || (c.linkId && x.linkId === c.linkId));
+  const groupIds = new Set(group.map((g) => g.id));
+  if (c.cutoutFrom) {
+    getState().edit((p) => {
+      for (const g of p.clips.filter((x) => groupIds.has(x.id) && x.cutoutFrom)) {
+        Object.assign(g, { mediaId: g.cutoutFrom!.mediaId, in: g.cutoutFrom!.in, out: g.cutoutFrom!.out });
+        delete g.cutoutFrom;
+      }
+    });
+  }
+  if (settings === null) return;
+  const base = getState().project.clips.find((x) => x.id === c.id)!;
+  const m = findMedia(getState().project, base.mediaId);
+  if (!m || m.kind !== 'video' || !m.hasVideo) {
+    getState().toast('Background removal works on video clips');
+    return;
+  }
+  const len = Math.abs(base.out - base.in);
+  getState().set('cutoutBusy', { path: m.path, stage: 'cutout', fraction: 0 });
+  try {
+    const info = await bridge().cutout({ ...settings, path: m.path, start: Math.min(base.in, base.out), duration: len, fps: m.fps, width: m.width, height: m.height });
+    const keyed = addDerived(info);
+    getState().edit((p) => {
+      for (const g of p.clips.filter((x) => groupIds.has(x.id))) {
+        const l = g.out - g.in;
+        g.cutoutFrom = { mediaId: g.mediaId, in: g.in, out: g.out, settings };
+        g.mediaId = keyed.id;
+        g.in = 0;
+        g.out = Math.min(l, keyed.duration || l);
+      }
+    });
+    getState().toast(settings.mode === 'ai' ? 'Background removed' : 'Screen color keyed out', 'success');
+  } catch (e) {
+    const msg = errText(e);
+    getState().toast(msg === 'Cancelled' ? 'Background removal cancelled' : `Background removal failed: ${msg}`, msg === 'Cancelled' ? undefined : 'error');
+  } finally {
+    getState().set('cutoutBusy', null);
   }
 }
 

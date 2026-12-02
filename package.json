@@ -1,7 +1,7 @@
 {
   "name": "crimson-editor",
   "productName": "Crimson Editor",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "A free, offline video editor for content creation",
   "author": "Caden",
   "license": "GPL-3.0-or-later",
@@ -17,12 +17,15 @@
     "release": "npm run build:renderer && electron-builder --win --publish always",
     "dev:app": "electron . --dev",
     "e2e": "npm run build:renderer && xvfb-run -a node test/e2e.mjs",
-    "e2e:preview": "npm run build:renderer && xvfb-run -a node test/e2e-preview.mjs"
+    "e2e:preview": "npm run build:renderer && xvfb-run -a node test/e2e-preview.mjs",
+    "e2e:track": "npm run build:renderer && xvfb-run -a node test/e2e-track.mjs",
+    "e2e:cutout": "npm run build:renderer && xvfb-run -a node test/e2e-cutout.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
     "ffmpeg-static": "^5.3.0",
-    "ffprobe-static": "^3.1.0"
+    "ffprobe-static": "^3.1.0",
+    "onnxruntime-node": "^1.31.1"
   },
   "devDependencies": {
     "@electron/fuses": "^2.1.3",
@@ -55,11 +58,15 @@
       "package.json",
       "!node_modules/ffprobe-static/bin/darwin/**",
       "!node_modules/ffprobe-static/bin/linux/**",
-      "!node_modules/ffprobe-static/bin/win32/ia32/**"
+      "!node_modules/ffprobe-static/bin/win32/ia32/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/darwin/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/linux/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**"
     ],
     "asarUnpack": [
       "node_modules/ffmpeg-static/**",
-      "node_modules/ffprobe-static/**"
+      "node_modules/ffprobe-static/**",
+      "node_modules/onnxruntime-node/bin/**"
     ],
     "fileAssociations": [
       {

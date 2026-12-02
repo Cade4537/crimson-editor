@@ -35,6 +35,8 @@ export interface MediaItem {
   bpm?: number;
   /** Fast seeking preview copy for long videos (preview only; exports use path). */
   proxy?: string;
+  /** Transparent video (a background removal or green screen result). */
+  alpha?: boolean;
   missing?: boolean;
 }
 
@@ -178,6 +180,8 @@ export interface Clip {
   reversedFrom?: { mediaId: string; in: number; out: number };
   /** Set on stabilized clips: what to go back to when stabilization is turned off. */
   stabilizedFrom?: { mediaId: string; in: number; out: number; strength: number };
+  /** Background removed or keyed out: the original footage to go back to, and the settings used. */
+  cutoutFrom?: { mediaId: string; in: number; out: number; settings: import('../lib/bridge').CutoutOpts };
   /** Transition into this clip from the clip that ends where this one starts. */
   transition?: Transition;
   /** Set on text clips (titles, lower thirds...): these clips have no media. */

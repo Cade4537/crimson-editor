@@ -204,6 +204,7 @@ const ClipView = memo(function ClipView({ clip, media, kind, zoom, scrollX, view
   else if (clip.speed && Math.abs(clip.speed - 1) > 1e-3) badges.push(`${Math.round(clip.speed * 100) / 100}×`);
   if (clip.reversedFrom) badges.push('Reversed');
   if (clip.stabilizedFrom) badges.push('Stable');
+  if (clip.cutoutFrom) badges.push(clip.cutoutFrom.settings.mode === 'ai' ? 'Cutout' : 'Keyed');
   if (clip.look) badges.push('Color');
   if (clip.fx && Object.values(clip.fx).some((v) => (v ?? 0) > 0)) badges.push('FX');
   if (clip.mask) badges.push('Mask');
