@@ -4,7 +4,8 @@ import type { Clip, MediaItem, Project } from '../model/types';
 import { clipEnd } from '../model/types';
 import { audibleTracks, findMedia, projectDuration, videoLayersAt } from '../model/ops';
 import { cachedImage, mediaUrl } from './media';
-import { clipAlpha, drawClip } from './compose';
+import { clipAlpha, drawClip, drawEffect } from './compose';
+import { resolveClip, valueAt } from '../model/anim';
 import { drawCaption, pageAt, projectPages } from './captions';
 import { getState, useStore } from '../store';
 
@@ -228,7 +229,7 @@ class PlaybackEngine {
       el.currentTime = active ? sourceTime(c, t) : c.in;
     }
     const el = slot.el;
-    const level = Math.max(0, c.volume) * clipAlpha({ ...c, opacity: 1 }, t);
+    const level = Math.max(0, valueAt(c, 'volume', t)) * clipAlpha({ ...c, opacity: 1 }, t);
     if (slot.gain) slot.gain.gain.value = level;
     else el.volume = Math.min(1, level);
     const want = active ? sourceTime(c, t) : c.in;
@@ -293,14 +294,19 @@ class PlaybackEngine {
     ctx.globalAlpha = 1;
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, w, h);
-    for (const c of layers) {
+    for (const c0 of layers) {
+      if (c0.effect) {
+        drawEffect(ctx, resolveClip(c0, t), p.width, p.height, k);
+        continue;
+      }
+      const c = resolveClip(c0, t);
       const m = findMedia(p, c.mediaId);
       if (!m || m.missing) continue;
       if (m.kind === 'image') {
         const img = cachedImage(m.path, () => (this.needsDraw = true));
         if (img.complete && img.naturalWidth) drawClip(ctx, img, img.naturalWidth, img.naturalHeight, c, t, p.width, p.height, k);
       } else if (m.kind === 'video') {
-        const slot = this.videos.get(c.id);
+        const slot = this.videos.get(c0.id);
         if (slot && slot.el.readyState >= 2 && !slot.el.seeking) drawClip(ctx, slot.el, slot.el.videoWidth, slot.el.videoHeight, c, t, p.width, p.height, k);
         else this.needsDraw = true; // try again next frame
       }

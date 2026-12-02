@@ -3,7 +3,7 @@ import { bridge } from './lib/bridge';
 import type { ProbeInfo } from './lib/bridge';
 import { getState } from './store';
 import {
-  closeGaps, deleteClips, findClip, findMedia, linkClips, moveClips, newProject, pasteClips, placeMedia,
+  addBlurBox, closeGaps, deleteClips, findClip, findMedia, linkClips, moveClips, newProject, pasteClips, placeMedia,
   projectDuration, rippleRemoveRanges, splitAt, tracksOfKind, uid, unlinkClips, withLinked,
 } from './model/ops';
 import type { MediaItem, Project } from './model/types';
@@ -305,6 +305,16 @@ export function shuttle(dir: 'j' | 'k' | 'l') {
   const cur = s.playing ? engine.rate : 0;
   if (dir === 'l') engine.play(cur >= 1 ? Math.min(cur * 2, 8) : 1);
   else engine.play(cur <= -1 ? Math.max(cur * 2, -8) : -1);
+}
+
+export function addBlurBoxAtPlayhead() {
+  const s = getState();
+  let id = '';
+  s.edit((p) => {
+    id = addBlurBox(p, snapToFrame(s.playhead, p.fps));
+  });
+  s.set('selection', [id]);
+  s.toast('Blur box added. Drag it in the preview over what you want hidden.');
 }
 
 export function addMarker() {

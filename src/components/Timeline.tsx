@@ -7,9 +7,10 @@ import {
 } from '../model/ops';
 import { cachedImage, loadPeaks, peaksReady } from '../lib/media';
 import { clamp, shortTime, snapToFrame } from '../lib/format';
-import { importPaths, splitAtPlayhead, deleteSelection, closeGapsOnSelectedTracks } from '../actions';
+import { importPaths, splitAtPlayhead, deleteSelection, closeGapsOnSelectedTracks, addBlurBoxAtPlayhead } from '../actions';
 import { MEDIA_DRAG_TYPE } from './MediaBin';
 import { projectPages } from '../lib/captions';
+import { keyframeTimes } from '../model/anim';
 
 const CAP_LANE_H = 27;
 
@@ -160,9 +161,12 @@ const ClipView = memo(function ClipView({ clip, media, kind, zoom, scrollX, view
 
   if (left > viewW || left + width < 0) return null;
   const mediaKind = media?.kind ?? 'video';
-  const cls = `clip ${kind === 'audio' ? 'audio' : mediaKind === 'image' ? 'image' : 'video'}${selected ? ' selected' : ''}${!media || media.missing ? ' missing' : ''}`;
+  const isFx = !!clip.effect;
+  const cls = `clip ${isFx ? 'effect' : kind === 'audio' ? 'audio' : mediaKind === 'image' ? 'image' : 'video'}${selected ? ' selected' : ''}${!isFx && (!media || media.missing) ? ' missing' : ''}`;
+  const kfs = keyframeTimes(clip);
   const badges: string[] = [];
-  if (kind === 'video') {
+  if (isFx) badges.push(`${Math.round(clip.effect!.w * 100)}×${Math.round(clip.effect!.h * 100)}%`);
+  else if (kind === 'video') {
     if (clip.frame === 'blur') badges.push('Blur fill');
     if (clip.frame === 'fill') badges.push('Fill');
     if (clip.scale !== 1) badges.push(`${Math.round(clip.scale * 100)}%`);
@@ -174,7 +178,11 @@ const ClipView = memo(function ClipView({ clip, media, kind, zoom, scrollX, view
   return (
     <div className={cls} style={{ left, width }} onPointerDown={(e) => onPointerDown(e, clip, 'move')}>
       {drawW > 0 && <canvas ref={canvasRef} style={{ left: x0, width: drawW }} />}
-      {width > 30 && <div className="label" style={{ left: Math.max(5, x0 + 5) }}>{media?.name ?? 'Missing media'}</div>}
+      {width > 30 && <div className="label" style={{ left: Math.max(5, x0 + 5) }}>{isFx ? (clip.effect!.type === 'blur' ? '◫ Blur box' : '▦ Pixelate box') : media?.name ?? 'Missing media'}</div>}
+      {kfs.map((kt) => {
+        const kx = (kt - clip.start) * zoom;
+        return kx >= 0 && kx <= width ? <span key={kt} className="kf-dot" style={{ left: kx }} /> : null;
+      })}
       {width > 60 && badges.length > 0 && (
         <div className="badges">{badges.map((b) => <span key={b}>{b}</span>)}</div>
       )}
@@ -536,6 +544,8 @@ export default function Timeline() {
         <button className="icon" title="Delete (Delete)" disabled={!selection.length} onClick={() => deleteSelection(false)}>Delete</button>
         <button className="icon" title="Ripple delete (Shift+Delete)" disabled={!selection.length} onClick={() => deleteSelection(true)}>Ripple delete</button>
         <button className="icon" title="Close gaps (Shift+G)" onClick={closeGapsOnSelectedTracks}>Close gaps</button>
+        <span className="sep" />
+        <button className="icon" title="Add a blur box at the playhead to hide sensitive info (B)" onClick={addBlurBoxAtPlayhead}>◫ Blur box</button>
         <span className="sep" />
         <button className="icon" title="Undo (Ctrl+Z)" onClick={() => st().undo()}>↶</button>
         <button className="icon" title="Redo (Ctrl+Shift+Z)" onClick={() => st().redo()}>↷</button>

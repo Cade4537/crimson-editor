@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { produce } from 'immer';
 import {
-  closeGaps, deleteClips, moveClips, rippleTrim, newProject, placeMedia, rippleRemoveRanges, splitAt, tracksOfKind, trimClip,
+  addBlurBox, closeGaps, deleteClips, moveClips, rippleTrim, splitAt as split2, newProject, placeMedia, rippleRemoveRanges, splitAt, tracksOfKind, trimClip,
 } from '../src/model/ops';
 import { MediaItem, Project, clipEnd } from '../src/model/types';
 
@@ -120,5 +120,30 @@ describe('timeline ops', () => {
     const first = p.clips.find((c) => c.trackId === v1 && c.start === 0)!;
     rippleTrim(p, first.id, 'end', 3);
     expect(on(p, v1)).toEqual([[0, 0, 3], [3, 0, 4]]);
+  });
+
+  it('adds a blur box above everything and lets it stretch freely', () => {
+    const { p, v1 } = setup();
+    placeMedia(p, p.media[0], v1, 0);
+    const before = p.tracks.length;
+    const id = addBlurBox(p, 1);
+    const box = p.clips.find((c) => c.id === id)!;
+    expect(box.effect?.type).toBe('blur');
+    expect(p.tracks[0].id).toBe(box.trackId); // top video track
+    addBlurBox(p, 2); // top track busy at 2s: a new track goes on top
+    expect(p.tracks.length).toBe(before + 1);
+    trimClip(p, id, 'end', 60);
+    expect(box.out).toBe(59);
+  });
+
+  it('keeps keyframes on the same footage after a split', () => {
+    const { p, v1 } = setup();
+    placeMedia(p, p.media[0], v1, 0);
+    const c = p.clips.find((x) => x.trackId === v1)!;
+    c.keyframes = { scale: [{ t: 1, v: 1, ease: 'linear' }, { t: 9, v: 2, ease: 'linear' }] };
+    split2(p, 5);
+    const right = p.clips.find((x) => x.trackId === v1 && x.start === 5)!;
+    expect(right.keyframes?.scale?.length).toBe(2);
+    expect(right.in).toBe(5);
   });
 });

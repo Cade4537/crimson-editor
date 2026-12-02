@@ -4,6 +4,78 @@ import { engine } from '../lib/playback';
 import { timecode } from '../lib/format';
 import { projectDuration } from '../model/ops';
 import { jumpToEdit, stepFrames } from '../actions';
+import { findClip, findMedia, findTrack } from '../model/ops';
+import { clipEnd } from '../model/types';
+import { resolveClip, setValueAt } from '../model/anim';
+import { effectBox, layerSize } from '../lib/compose';
+import { getState } from '../store';
+
+/**
+ * Drag the selected clip or blur box around the preview; the corner handle resizes it.
+ * With keyframes on, each drag sets a keyframe at the playhead.
+ */
+function TransformBox({ frame }: { frame: { w: number; h: number } }) {
+  const project = useStore((s) => s.project);
+  const selection = useStore((s) => s.selection);
+  const t = useStore((s) => s.playhead);
+  if (selection.length !== 1) return null;
+  const c0 = findClip(project, selection[0]);
+  if (!c0 || t < c0.start || t > clipEnd(c0) || findTrack(project, c0.trackId)?.kind !== 'video') return null;
+  const c = resolveClip(c0, t);
+  const W = project.width;
+  const H = project.height;
+  let box: { x: number; y: number; w: number; h: number };
+  if (c.effect) box = effectBox(c, W, H, 1);
+  else {
+    const m = findMedia(project, c.mediaId);
+    if (!m || !m.width || !m.height) return null;
+    const { w, h } = layerSize(c.frame === 'blur' ? { ...c, frame: 'fit' } : c, m.width, m.height, W, H);
+    box = { x: W / 2 + c.x * W - w / 2, y: H / 2 + c.y * H - h / 2, w, h };
+  }
+  const drag = (e: React.PointerEvent, mode: 'move' | 'size') => {
+    e.stopPropagation();
+    e.preventDefault();
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const start = { x: c.x, y: c.y, scale: c.scale, w: c.effect?.w ?? 0, h: c.effect?.h ?? 0 };
+    getState().beginGesture();
+    const move = (ev: PointerEvent) => {
+      const dx = (ev.clientX - sx) / frame.w; // fraction of frame width
+      const dy = (ev.clientY - sy) / frame.h;
+      getState().gestureEdit((p) => {
+        const clip = findClip(p, c0.id);
+        if (!clip) return;
+        if (mode === 'move') {
+          setValueAt(clip, 'x', t, Math.round((start.x + dx) * 1000) / 1000);
+          setValueAt(clip, 'y', t, Math.round((start.y + dy) * 1000) / 1000);
+        } else if (clip.effect) {
+          clip.effect.w = Math.min(1, Math.max(0.02, start.w + dx * 2));
+          clip.effect.h = Math.min(1, Math.max(0.02, start.h + dy * 2));
+        } else {
+          const grow = (box.w / W + dx * 2) / (box.w / W);
+          setValueAt(clip, 'scale', t, Math.min(4, Math.max(0.05, Math.round(start.scale * grow * 1000) / 1000)));
+        }
+      });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      getState().endGesture(true);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return (
+    <div
+      className={`preview-box${c.effect?.shape === 'ellipse' ? ' ellipse' : ''}`}
+      style={{ left: `${(box.x / W) * 100}%`, top: `${(box.y / H) * 100}%`, width: `${(box.w / W) * 100}%`, height: `${(box.h / H) * 100}%` }}
+      title="Drag to move. Drag the corner to resize."
+      onPointerDown={(e) => drag(e, 'move')}
+    >
+      <div className="grip" onPointerDown={(e) => drag(e, 'size')} />
+    </div>
+  );
+}
 
 /** Areas where TikTok, Shorts and Reels buttons and captions sit on a 9:16 video. */
 function SafeArea() {
@@ -63,6 +135,7 @@ export default function Preview() {
         <div className="preview-frame" style={{ width: box.w, height: box.h }}>
           <canvas ref={canvasRef} />
           {safeArea && <SafeArea />}
+          <TransformBox frame={box} />
         </div>
         {empty && <div className="preview-empty">Add clips to the timeline to see them here</div>}
       </div>

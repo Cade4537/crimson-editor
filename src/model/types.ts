@@ -55,6 +55,29 @@ export interface Track {
  */
 export type FrameMode = 'fit' | 'fill' | 'blur';
 
+/** Properties that can change over time with keyframes. */
+export type AnimProp = 'scale' | 'x' | 'y' | 'rotation' | 'opacity' | 'volume';
+export type Ease = 'smooth' | 'linear' | 'hold';
+
+export interface Keyframe {
+  /** Source time in seconds (so splits and trims keep keyframes on the same footage). */
+  t: number;
+  v: number;
+  /** How the value travels to the next keyframe. */
+  ease: Ease;
+}
+
+/** A blur or pixelate box that hides whatever is under it (names, chats, addresses). */
+export interface BlurEffect {
+  type: 'blur' | 'pixelate';
+  shape: 'rect' | 'ellipse';
+  /** Box size as fractions of the frame width and height. */
+  w: number;
+  h: number;
+  /** Blur strength, or pixel block size for pixelate. */
+  amount: number;
+}
+
 export interface Clip {
   id: string;
   mediaId: string;
@@ -80,6 +103,9 @@ export interface Clip {
   fadeOut: number;
   blurAmount: number;
   label?: string;
+  keyframes?: Partial<Record<AnimProp, Keyframe[]>>;
+  /** Set on blur boxes: these clips have no media and hide what is below them. */
+  effect?: BlurEffect;
 }
 
 export interface Marker {

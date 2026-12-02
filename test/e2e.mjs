@@ -175,6 +175,34 @@ await page.getByRole('button', { name: 'Crimson', exact: true }).click();
 await shot('06-subtitles-dialog');
 await page.keyboard.press('Escape');
 
+step('blur box: add, drag in preview, keyframe it to follow, and animate a clip');
+await page.evaluate(() => window.__crimson.getState().setPlayhead(0.5));
+await page.keyboard.press('b');
+await page.waitForTimeout(300);
+const boxEl = page.locator('.preview-box');
+if (!(await boxEl.count())) throw new Error('blur box handle not shown in preview');
+// keyframe X and Y at 0.5s
+const kfButtons = page.locator('.kf-toggle');
+await kfButtons.nth(0).click();
+await kfButtons.nth(1).click();
+// move to 2s and drag the box right and up: a second keyframe appears
+await page.evaluate(() => window.__crimson.getState().setPlayhead(2));
+await page.waitForTimeout(200);
+const bb = await boxEl.boundingBox();
+await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
+await page.mouse.down();
+await page.mouse.move(bb.x + bb.width / 2 + 60, bb.y + bb.height / 2 - 40, { steps: 6 });
+await page.mouse.up();
+const fx = await page.evaluate(() => {
+  const c = window.__crimson.getState().project.clips.find((x) => x.effect);
+  return { x: c.keyframes?.x?.map((k) => [+k.t.toFixed(2), +k.v.toFixed(3)]), y: c.keyframes?.y?.length };
+});
+console.log('  blur box keyframes', JSON.stringify(fx));
+if (!(fx.x && fx.x.length === 2 && fx.x[1][1] > fx.x[0][1] && fx.y === 2)) throw new Error('blur box keyframes not set by dragging');
+await page.evaluate(() => window.__crimson.getState().setPlayhead(1.25));
+await page.waitForTimeout(600);
+await shot('07-blurbox');
+
 step('export');
 const out = path.join(os.tmpdir(), `crimson-e2e-${Date.now()}.mp4`);
 const result = await page.evaluate(async (outFile) => {
@@ -184,7 +212,7 @@ const result = await page.evaluate(async (outFile) => {
   return window.crimson.startExport({ project: p, outFile, range: [0, end], audioOnly: false, captions: window.__crimson.captions(p), opts: { codec: 'h264', encoder: 'cpu', quality: 'small' } });
 }, out);
 console.log('  exported', result.outFile, fs.statSync(out).size, 'bytes');
-execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', '0.95', '-i', out, '-frames:v', '1', '-vf', 'scale=360:-1', path.join(shots, '07-export-frame.png')]);
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', '1.25', '-i', out, '-frames:v', '1', '-vf', 'scale=360:-1', path.join(shots, '08-export-frame.png')]);
 
 step('save and reopen project');
 const saved = await page.evaluate(() => {

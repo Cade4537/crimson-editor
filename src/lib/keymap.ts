@@ -43,6 +43,7 @@ export const commands: Command[] = [
   { id: 'nudge-left', label: 'Nudge clip left one frame', group: 'Editing', key: 'Alt+ArrowLeft', run: () => A.nudgeSelection(-1) },
   { id: 'nudge-right', label: 'Nudge clip right one frame', group: 'Editing', key: 'Alt+ArrowRight', run: () => A.nudgeSelection(1) },
   { id: 'link', label: 'Link / unlink audio and video', group: 'Editing', key: 'Ctrl+L', run: A.toggleLink },
+  { id: 'blur-box', label: 'Add blur box', group: 'Editing', key: 'B', run: A.addBlurBoxAtPlayhead },
   { id: 'marker', label: 'Add marker', group: 'Editing', key: 'M', run: A.addMarker },
   { id: 'ripple-trim', label: 'Toggle ripple trim', group: 'Editing', key: 'R', run: () => s().set('rippleTrim', !s().rippleTrim) },
   { id: 'snap', label: 'Toggle snapping', group: 'Editing', key: 'N', run: () => s().set('snapping', !s().snapping) },

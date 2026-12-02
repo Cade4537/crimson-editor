@@ -2,7 +2,7 @@
 // the store runs them inside immer's produce(), so the real project stays immutable and every
 // edit becomes one undo step.
 
-import { Clip, MediaItem, Project, Track, TrackKind, clipEnd } from './types';
+import { BlurEffect, Clip, MediaItem, Project, Track, TrackKind, clipEnd } from './types';
 
 /** Shortest a clip can be trimmed to, in seconds. */
 export const MIN_CLIP = 1 / 30;
@@ -68,6 +68,7 @@ export const findMedia = (p: Project, id: string) => p.media.find((m) => m.id ==
 export const tracksOfKind = (p: Project, kind: TrackKind) => p.tracks.filter((t) => t.kind === kind);
 
 export function sourceLength(p: Project, clip: Clip): number {
+  if (clip.effect) return IMAGE_SOURCE_LENGTH;
   const m = findMedia(p, clip.mediaId);
   if (!m) return clip.out;
   return m.kind === 'image' ? IMAGE_SOURCE_LENGTH : m.duration;
@@ -449,7 +450,7 @@ export function pasteClips(p: Project, copied: Clip[], at: number): string[] {
   const base = Math.min(...copied.map((c) => c.start));
   const links = new Map<string, string>();
   const fresh = copied
-    .filter((c) => findTrack(p, c.trackId) && findMedia(p, c.mediaId))
+    .filter((c) => findTrack(p, c.trackId) && (c.effect || findMedia(p, c.mediaId)))
     .map((c) => {
       let linkId: string | undefined;
       if (c.linkId) {
@@ -463,6 +464,27 @@ export function pasteClips(p: Project, copied: Clip[], at: number): string[] {
   p.clips.push(...fresh);
   sortClips(p);
   return [...ids];
+}
+
+export const EFFECT_MEDIA = '__effect';
+export const BLUR_DEFAULT: BlurEffect = { type: 'blur', shape: 'rect', w: 0.3, h: 0.12, amount: 30 };
+
+/**
+ * Add a blur box at a time. It goes on the top video track, or on a new track above
+ * everything when the top track is busy there. Returns the new clip id.
+ */
+export function addBlurBox(p: Project, start: number, length = 5, effect: Partial<BlurEffect> = {}): string {
+  let track = tracksOfKind(p, 'video')[0];
+  const busy = (t: Track) => p.clips.some((c) => c.trackId === t.id && c.start < start + length && clipEnd(c) > start);
+  if (!track || busy(track) || track.locked) track = addTrack(p, 'video');
+  const clip: Clip = {
+    id: uid('clp'), mediaId: EFFECT_MEDIA, trackId: track.id, start, in: 0, out: length,
+    volume: 0, frame: 'fit', scale: 1, x: 0, y: 0, rotation: 0, mirror: false, opacity: 1, fadeIn: 0, fadeOut: 0, blurAmount: 0,
+    effect: { ...BLUR_DEFAULT, ...effect },
+  };
+  p.clips.push(clip);
+  sortClips(p);
+  return clip.id;
 }
 
 /** Times other edges can snap to. */

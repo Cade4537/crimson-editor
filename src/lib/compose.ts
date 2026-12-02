@@ -46,10 +46,7 @@ export function drawClip(
   const cy = H / 2 + (c.y || 0) * H;
 
   if (c.frame === 'blur') {
-    // Whole frame (blurred background plus picture) rotates together, like the export.
-    ctx.translate(W / 2, H / 2);
-    if (c.rotation) ctx.rotate((c.rotation * Math.PI) / 180);
-    ctx.translate(-W / 2, -H / 2);
+    // A blurred copy fills the frame; the picture moves, scales and rotates on top of it.
     ctx.beginPath();
     ctx.rect(0, 0, W, H);
     ctx.clip();
@@ -61,9 +58,10 @@ export function drawClip(
     ctx.filter = `blur(${sigma}px)`;
     drawMaybeMirrored(ctx, src, (W - bw) / 2, (H - bh) / 2, bw, bh, c.mirror);
     ctx.restore();
-    const fw = sw * Math.min((W * (c.scale || 1)) / sw, (H * (c.scale || 1)) / sh);
-    const fh = sh * Math.min((W * (c.scale || 1)) / sw, (H * (c.scale || 1)) / sh);
-    drawMaybeMirrored(ctx, src, cx - fw / 2, cy - fh / 2, fw, fh, c.mirror);
+    const fit = Math.min((W * (c.scale || 1)) / sw, (H * (c.scale || 1)) / sh);
+    ctx.translate(cx, cy);
+    if (c.rotation) ctx.rotate((c.rotation * Math.PI) / 180);
+    drawMaybeMirrored(ctx, src, (-sw * fit) / 2, (-sh * fit) / 2, sw * fit, sh * fit, c.mirror);
     ctx.restore();
     return;
   }
@@ -83,5 +81,57 @@ function drawMaybeMirrored(ctx: CanvasRenderingContext2D, src: CanvasImageSource
   ctx.translate(x + w / 2, 0);
   ctx.scale(-1, 1);
   ctx.drawImage(src, -w / 2, y, w, h);
+  ctx.restore();
+}
+
+let scratch: HTMLCanvasElement | null = null;
+const getScratch = () => (scratch = scratch ?? document.createElement('canvas'));
+
+/** Box of a blur effect in canvas pixels (center offset x/y like other clips). */
+export function effectBox(c: Clip, W: number, H: number, k: number) {
+  const e = c.effect!;
+  const w = Math.min(W, e.w * W);
+  const h = Math.min(H, e.h * H);
+  const x = Math.min(Math.max(W / 2 + (c.x || 0) * W - w / 2, 0), W - w);
+  const y = Math.min(Math.max(H / 2 + (c.y || 0) * H - h / 2, 0), H - h);
+  return { x: x * k, y: y * k, w: w * k, h: h * k };
+}
+
+/** Blur or pixelate the area under a blur box on what has been drawn so far. */
+export function drawEffect(ctx: CanvasRenderingContext2D, c: Clip, W: number, H: number, k: number) {
+  const e = c.effect;
+  if (!e) return;
+  const b = effectBox(c, W, H, k);
+  const rx = Math.round(b.x);
+  const ry = Math.round(b.y);
+  const rw = Math.max(2, Math.round(b.w));
+  const rh = Math.max(2, Math.round(b.h));
+  const tmp = getScratch();
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.beginPath();
+  if (e.shape === 'ellipse') ctx.ellipse(rx + rw / 2, ry + rh / 2, rw / 2, rh / 2, 0, 0, Math.PI * 2);
+  else ctx.rect(rx, ry, rw, rh);
+  ctx.clip();
+  if (e.type === 'pixelate') {
+    const block = Math.max(2, e.amount * (H / 1080) * k);
+    tmp.width = Math.max(1, Math.round(rw / block));
+    tmp.height = Math.max(1, Math.round(rh / block));
+    const g = tmp.getContext('2d')!;
+    g.imageSmoothingEnabled = true;
+    g.drawImage(ctx.canvas, rx, ry, rw, rh, 0, 0, tmp.width, tmp.height);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(tmp, 0, 0, tmp.width, tmp.height, rx, ry, rw, rh);
+  } else {
+    const sigma = Math.max(1, e.amount * (H / 1080) * k);
+    tmp.width = rw;
+    tmp.height = rh;
+    tmp.getContext('2d')!.drawImage(ctx.canvas, rx, ry, rw, rh, 0, 0, rw, rh);
+    ctx.filter = `blur(${sigma}px)`;
+    // draw a few times slightly larger so the soft edge of the blur stays inside the box
+    ctx.drawImage(tmp, rx - sigma, ry - sigma, rw + sigma * 2, rh + sigma * 2);
+    ctx.drawImage(tmp, rx, ry, rw, rh);
+  }
   ctx.restore();
 }

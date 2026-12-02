@@ -30,15 +30,20 @@ function exportClips(project) {
     if (t.hidden) return;
     const layer = videoTracks.length - 1 - i; // bottom video track draws first
     for (const c of project.clips) {
+      if (c.trackId !== t.id) continue;
+      if (c.effect) {
+        video.push({ clip: c, media: null, layer });
+        continue;
+      }
       const m = media.get(c.mediaId);
-      if (c.trackId === t.id && m && m.hasVideo && !m.missing) video.push({ clip: c, media: m, layer });
+      if (m && m.hasVideo && !m.missing) video.push({ clip: c, media: m, layer });
     }
   });
   for (const t of project.tracks.filter((t) => t.kind === 'audio')) {
     if (!audible.has(t.id)) continue;
     for (const c of project.clips) {
       const m = media.get(c.mediaId);
-      if (c.trackId === t.id && m && m.hasAudio && !m.missing && c.volume > 0) audio.push({ clip: c, media: m });
+      if (c.trackId === t.id && m && m.hasAudio && !m.missing && (c.volume > 0 || kfs(c, 'volume'))) audio.push({ clip: c, media: m });
     }
   }
   return { video, audio };
@@ -127,40 +132,173 @@ function encoderArgs(opts, fps) {
   return ['-c:v', 'libx264', '-preset', opts.speed || 'medium', ...rate, ...gop, '-pix_fmt', 'yuv420p'];
 }
 
+// ---------- keyframes as FFmpeg expressions (same curves as src/model/anim.ts) ----------
+
+const kfs = (c, prop) => (c.keyframes && c.keyframes[prop] && c.keyframes[prop].length ? c.keyframes[prop] : null);
+const isAnimated = (c, props) => props.some((p) => kfs(c, p));
+
+/** Expression for a property, where T is an expression for the source time. */
+function kfExpr(c, prop, T) {
+  const list = kfs(c, prop);
+  if (!list) return num(c[prop]);
+  let expr = num(list[list.length - 1].v);
+  for (let i = list.length - 2; i >= 0; i--) {
+    const k = list[i];
+    const n = list[i + 1];
+    const d = Math.max(1e-6, n.t - k.t);
+    const p = `((${T}-${num(k.t)})/${num(d)})`;
+    const e = k.ease === 'hold' ? '0' : k.ease === 'linear' ? p : `(${p}*${p}*(3-2*${p}))`;
+    expr = `if(lt(${T},${num(n.t)}),${num(k.v)}+${num(n.v - k.v)}*${e},${expr})`;
+  }
+  return `if(lt(${T},${num(list[0].t)}),${num(list[0].v)},${expr})`;
+}
+
+/** Sampled values of a property (for sendcmd), at most `rate` per second. */
+function kfSamples(c, prop, fromSrc, toSrc, rate) {
+  const list = kfs(c, prop);
+  const at = (src) => {
+    if (src <= list[0].t) return list[0].v;
+    const last = list[list.length - 1];
+    if (src >= last.t) return last.v;
+    for (let i = 0; i < list.length - 1; i++) {
+      const k = list[i];
+      const n = list[i + 1];
+      if (src < n.t) {
+        const p = (src - k.t) / Math.max(1e-9, n.t - k.t);
+        const e = k.ease === 'hold' ? 0 : k.ease === 'linear' ? p : p * p * (3 - 2 * p);
+        return k.v + (n.v - k.v) * e;
+      }
+    }
+    return last.v;
+  };
+  const out = [];
+  let prev = null;
+  for (let s = fromSrc; s <= toSrc + 1e-9; s += 1 / rate) {
+    const v = Math.round(at(s) * 1000) / 1000;
+    if (v !== prev) out.push([s - fromSrc, v]);
+    prev = v;
+  }
+  return out;
+}
+
+// ---------- one video layer ----------
+
+/** Picture size of a clip at a given scale, using the media's probed size. */
+function pictureSize(c, m, W, H, scale) {
+  const sw = m.width || W;
+  const sh = m.height || H;
+  const k = c.frame === 'fill' ? Math.max((W * scale) / sw, (H * scale) / sh) : Math.min((W * scale) / sw, (H * scale) / sh);
+  return { w: even(sw * k), h: even(sh * k) };
+}
+
+/**
+ * Filters that turn decoded frames (label src) into the clip's picture, scaled, rotated and
+ * placed. Returns the overlay position for it. Animated clips are drawn on a fixed canvas and
+ * moved with a perspective transform each frame, because FFmpeg can't change a picture's size
+ * mid stream.
+ */
+function transformLayer(c, m, W, H, src, out, win, fps) {
+  const X0 = num((c.x || 0) * W);
+  const Y0 = num((c.y || 0) * H);
+  if (!isAnimated(c, ['scale', 'x', 'y', 'rotation'])) {
+    const { w, h } = pictureSize(c, m, W, H, c.scale || 1);
+    const chain = [`scale=${w}:${h}`, 'setsar=1', 'format=rgba'];
+    if (c.rotation) {
+      const a = `${num(c.rotation)}*PI/180`;
+      chain.push(`rotate=${a}:ow=rotw(${a}):oh=roth(${a}):c=none`);
+    }
+    return { parts: [`[${src}]${chain.join(',')}[${out}]`], x: `(W-w)/2+${X0}`, y: `(H-h)/2+${Y0}` };
+  }
+  const values = (p) => [c[p], ...((kfs(c, p) || []).map((k) => k.v))];
+  const sBase = Math.min(4, Math.max(1, ...values('scale')));
+  const { w, h } = pictureSize(c, m, W, H, sBase);
+  // The transform repeats the outermost pixels into empty space, so keep a transparent border.
+  const cw = even(Math.max(W, w) + 8);
+  const ch = even(Math.max(H, h) + 8);
+  const T = `(${num(win.seek)}+in/${fps})`;
+  const S = `((${kfExpr(c, 'scale', T)})/${num(sBase)})`;
+  const A = `((${kfExpr(c, 'rotation', T)})*PI/180)`;
+  const cx = `(${cw / 2}+(${kfExpr(c, 'x', T)})*${W})`;
+  const cy = `(${ch / 2}+(${kfExpr(c, 'y', T)})*${H})`;
+  const corner = (sx, sy) => {
+    const dx = `(${sx * (cw / 2)}*${S})`;
+    const dy = `(${sy * (ch / 2)}*${S})`;
+    return [`${cx}+${dx}*cos(${A})-${dy}*sin(${A})`, `${cy}+${dx}*sin(${A})+${dy}*cos(${A})`];
+  };
+  const [x0, y0] = corner(-1, -1);
+  const [x1, y1] = corner(1, -1);
+  const [x2, y2] = corner(-1, 1);
+  const [x3, y3] = corner(1, 1);
+  const persp = `perspective=x0='${x0}':y0='${y0}':x1='${x1}':y1='${y1}':x2='${x2}':y2='${y2}':x3='${x3}':y3='${y3}':sense=destination:eval=frame`;
+  return {
+    parts: [`[${src}]scale=${w}:${h},setsar=1,format=rgba,pad=${cw}:${ch}:${(cw - w) / 2}:${(ch - h) / 2}:color=black@0,${persp}[${out}]`],
+    x: String((W - cw) / 2),
+    y: String((H - ch) / 2),
+  };
+}
+
 /** FFmpeg filters that place one video clip in the frame (mirrors src/lib/compose.ts). */
 function layerFilters(c, m, W, H, inLabel, outLabel, win, fps) {
   const parts = [];
   const pre = [`setpts=PTS-STARTPTS`, `fps=${fps}`];
   if (c.mirror) pre.push('hflip');
-  const s = c.scale || 1;
-  const fit = `scale=w=${even(W * s)}:h=${even(H * s)}:force_original_aspect_ratio=decrease:force_divisible_by=2`;
-  const fill = `scale=w=${even(W * s)}:h=${even(H * s)}:force_original_aspect_ratio=increase:force_divisible_by=2`;
-  const X = num((c.x || 0) * W);
-  const Y = num((c.y || 0) * H);
-  const post = [];
-  if (c.rotation) {
-    const a = `${num(c.rotation)}*PI/180`;
-    post.push('format=rgba', `rotate=${a}:ow=rotw(${a}):oh=roth(${a}):c=none`);
-  }
-  post.push('format=rgba');
-  if (c.opacity != null && c.opacity < 1) post.push(`colorchannelmixer=aa=${num(Math.max(0, c.opacity))}`);
+  const post = ['format=rgba'];
+  if (kfs(c, 'opacity')) {
+    const samples = kfSamples(c, 'opacity', win.seek, win.seek + win.read, Math.min(fps, 30));
+    const cmds = samples.map(([t, v]) => `${num(t)} colorchannelmixer@op aa ${num(Math.max(0, Math.min(1, v)))}`).join(';');
+    post.push(`sendcmd=c='${cmds}'`, `colorchannelmixer@op=aa=${num(Math.max(0, Math.min(1, samples[0] ? samples[0][1] : c.opacity)))}`);
+  } else if (c.opacity != null && c.opacity < 1) post.push(`colorchannelmixer=aa=${num(Math.max(0, c.opacity))}`);
   if (win.fadeIn) post.push(`fade=t=in:st=${num(win.fadeIn.st)}:d=${num(win.fadeIn.d)}:alpha=1`);
   if (win.fadeOut) post.push(`fade=t=out:st=${num(win.fadeOut.st)}:d=${num(win.fadeOut.d)}:alpha=1`);
   if (win.lead > 0) post.push(`trim=start=${num(win.lead)}`, 'setpts=PTS-STARTPTS');
   post.push(`setpts=PTS+${num(win.offset)}/TB`);
 
   if (c.frame === 'blur' && m.width && m.height) {
+    // Blurred copy fills the frame; the picture itself moves, scales and rotates on top.
     const sigma = num(Math.max(1, (c.blurAmount || 30) * (H / 1080)));
-    const fg = `${inLabel}_fg`;
-    const bg = `${inLabel}_bg`;
+    const fg = `${outLabel}_fg`;
+    const bg = `${outLabel}_bg`;
     parts.push(`[${inLabel}]${pre.join(',')},split=2[${fg}0][${bg}0]`);
-    parts.push(`[${bg}0]scale=w=${even(W)}:h=${even(H)}:force_original_aspect_ratio=increase,crop=${even(W)}:${even(H)},gblur=sigma=${sigma},setsar=1[${bg}]`);
-    parts.push(`[${fg}0]${fit},setsar=1[${fg}]`);
-    parts.push(`[${bg}][${fg}]overlay=x=(W-w)/2+${X}:y=(H-h)/2+${Y},${post.join(',')}[${outLabel}]`);
+    parts.push(`[${bg}0]scale=w=${even(W)}:h=${even(H)}:force_original_aspect_ratio=increase,crop=${even(W)}:${even(H)},gblur=sigma=${sigma},setsar=1,format=rgba[${bg}]`);
+    const t = transformLayer({ ...c, frame: 'fit' }, m, W, H, `${fg}0`, fg, win, fps);
+    parts.push(...t.parts);
+    parts.push(`[${bg}][${fg}]overlay=x=${t.x}:y=${t.y}:format=auto,${post.join(',')}[${outLabel}]`);
     return { parts, x: '0', y: '0' };
   }
-  parts.push(`[${inLabel}]${pre.join(',')},${c.frame === 'fill' ? fill : fit},setsar=1,${post.join(',')}[${outLabel}]`);
-  return { parts, x: `(W-w)/2+${X}`, y: `(H-h)/2+${Y}` };
+  parts.push(`[${inLabel}]${pre.join(',')}[${outLabel}_pre]`);
+  const t = transformLayer(c, m, W, H, `${outLabel}_pre`, `${outLabel}_t`, win, fps);
+  parts.push(...t.parts);
+  parts.push(`[${outLabel}_t]${post.join(',')}[${outLabel}]`);
+  return { parts, x: t.x, y: t.y };
+}
+
+/**
+ * A blur box: cut its area out of everything drawn so far, blur or pixelate it, and put it
+ * back. Its position can be keyframed so it follows something moving.
+ */
+function effectFilters(c, W, H, chunk, base, out, fps) {
+  const e = c.effect;
+  const rw = even(Math.max(4, Math.min(W, e.w * W)));
+  const rh = even(Math.max(4, Math.min(H, e.h * H)));
+  const start = c.start - chunk.start; // chunk time where the box appears
+  const end = start + (c.out - c.in);
+  const T = `(${num(c.in - start)}+t)`; // source time of the box
+  const X = `clip(${W / 2}+(${kfExpr(c, 'x', T)})*${W}-${rw / 2},0,${W - rw})`;
+  const Y = `clip(${H / 2}+(${kfExpr(c, 'y', T)})*${H}-${rh / 2},0,${H - rh})`;
+  const fx = [];
+  if (e.type === 'pixelate') {
+    const block = Math.max(2, Math.round(e.amount * (H / 1080)));
+    fx.push(`scale=${Math.max(1, Math.round(rw / block))}:${Math.max(1, Math.round(rh / block))}:flags=area`, `scale=${rw}:${rh}:flags=neighbor`);
+  } else {
+    fx.push(`gblur=sigma=${num(Math.max(1, e.amount * (H / 1080)))}`);
+  }
+  fx.push('format=rgba');
+  if (e.shape === 'ellipse') fx.push(`geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*lte(pow((X-W/2)/(W/2),2)+pow((Y-H/2)/(H/2),2),1)'`);
+  return [
+    `[${base}]split=2[${out}_a][${out}_b]`,
+    `[${out}_b]crop=w=${rw}:h=${rh}:x='${X}':y='${Y}',${fx.join(',')}[${out}_r]`,
+    `[${out}_a][${out}_r]overlay=x='${X}':y='${Y}':format=auto:enable='between(t,${num(start)},${num(end - 1 / fps / 2)})'[${out}]`,
+  ];
 }
 
 /** Arguments for rendering the video of one chunk (no audio). */
@@ -176,13 +314,19 @@ function videoChunkArgs(project, chunk, outFile, opts) {
   const args = ['-y'];
   const filters = [`color=c=black:s=${W}x${H}:r=${fps}:d=${num(len)},format=rgba[base0]`];
   let base = 'base0';
+  let inputs = 0;
   layers.forEach(({ clip, media }, i) => {
+    const next = `base${i + 1}`;
+    if (clip.effect) {
+      filters.push(...effectFilters(clip, W, H, chunk, base, next, fps));
+      base = next;
+      return;
+    }
     const win = clipWindow(clip, chunk);
     if (media.kind === 'image') args.push('-loop', '1', '-framerate', String(fps), '-t', num(win.read), '-i', media.path);
     else args.push('-ss', num(win.seek), '-t', num(win.read), '-i', media.path);
-    const { parts, x, y } = layerFilters(clip, media, W, H, `${i}:v`, `l${i}`, win, fps);
+    const { parts, x, y } = layerFilters(clip, media, W, H, `${inputs++}:v`, `l${i}`, win, fps);
     filters.push(...parts);
-    const next = `base${i + 1}`;
     filters.push(`[${base}][l${i}]overlay=x=${x}:y=${y}:eof_action=pass:format=auto[${next}]`);
     base = next;
   });
@@ -204,7 +348,8 @@ function audioChunkArgs(project, chunk, outFile) {
   clips.forEach(({ clip, media }, i) => {
     const win = clipWindow(clip, chunk);
     args.push('-ss', num(win.seek), '-t', num(win.read), '-i', media.path);
-    const chain = ['asetpts=PTS-STARTPTS', 'aresample=48000', 'aformat=sample_fmts=fltp:channel_layouts=stereo', `volume=${num(clip.volume)}`];
+    const vol = kfs(clip, 'volume') ? `volume=volume='${kfExpr(clip, 'volume', `(${num(win.seek)}+t)`)}':eval=frame` : `volume=${num(clip.volume)}`;
+    const chain = ['asetpts=PTS-STARTPTS', 'aresample=48000', 'aformat=sample_fmts=fltp:channel_layouts=stereo', vol];
     if (win.fadeIn) chain.push(`afade=t=in:st=${num(win.fadeIn.st)}:d=${num(win.fadeIn.d)}`);
     if (win.fadeOut) chain.push(`afade=t=out:st=${num(win.fadeOut.st)}:d=${num(win.fadeOut.d)}`);
     if (win.lead > 0) chain.push(`atrim=start=${num(win.lead)}`, 'asetpts=PTS-STARTPTS');
@@ -222,4 +367,4 @@ function audioChunkArgs(project, chunk, outFile) {
   return args;
 }
 
-module.exports = { planChunks, videoChunkArgs, audioChunkArgs, encoderArgs, exportClips, clipWindow };
+module.exports = { planChunks, videoChunkArgs, audioChunkArgs, encoderArgs, exportClips, clipWindow, kfExpr };

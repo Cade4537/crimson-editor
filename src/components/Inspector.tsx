@@ -1,5 +1,8 @@
+import type { ReactNode } from 'react';
 import { useStore, getState } from '../store';
-import type { Clip, FrameMode, Project } from '../model/types';
+import type { AnimProp, Clip, Ease, FrameMode, Project } from '../model/types';
+import { clipEnd } from '../model/types';
+import { ANIM_PROPS, isAnimated, keyframeAt, keyframeTimes, setEaseAt, setValueAt, toggleKeyframe, valueAt } from '../model/anim';
 import { clipDuration } from '../model/types';
 import { findMedia, findTrack, withLinked } from '../model/ops';
 import { timecode } from '../lib/format';
@@ -13,13 +16,14 @@ export function Slider(props: {
   step: number;
   format?: (v: number) => string;
   onChange: (p: Project, v: number) => void;
+  extra?: ReactNode;
 }) {
-  const { label, value, min, max, step, format, onChange } = props;
+  const { label, value, min, max, step, format, onChange, extra } = props;
   const s = getState();
   return (
     <div className="field">
       <label>
-        <span>{label}</span>
+        <span>{label}{extra}</span>
         <span>{format ? format(value) : value}</span>
       </label>
       <input
@@ -39,6 +43,91 @@ export function Slider(props: {
       />
     </div>
   );
+}
+
+/**
+ * A slider for a property that can be keyframed. ◆ adds or removes a keyframe at the playhead;
+ * once a property has keyframes, moving the slider sets the value at the playhead.
+ */
+function AnimSlider(props: {
+  clip: Clip;
+  prop: AnimProp;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  format?: (v: number) => string;
+  targets: (p: Project) => Clip[];
+}) {
+  const { clip, prop, targets } = props;
+  const t = useStore((s) => s.playhead);
+  const inside = t >= clip.start && t <= clipEnd(clip);
+  const animated = !!clip.keyframes?.[prop]?.length;
+  const onKf = inside && !!keyframeAt(clip, prop, t);
+  const value = valueAt(clip, prop, inside ? t : clip.start);
+  const times = (clip.keyframes?.[prop] ?? []).map((k) => clip.start + (k.t - clip.in));
+  const jump = (dir: 1 | -1) => {
+    const next = dir > 0 ? times.find((x) => x > t + 1e-3) : [...times].reverse().find((x) => x < t - 1e-3);
+    if (next != null) getState().setPlayhead(next);
+  };
+  const extra = (
+    <span className="kf-btns">
+      {animated && <button className="kf-nav" title="Previous keyframe" onClick={() => jump(-1)}>‹</button>}
+      <button
+        className={`kf-toggle${onKf ? ' on' : animated ? ' anim' : ''}`}
+        disabled={!inside}
+        title={inside ? (onKf ? 'Remove keyframe here' : 'Add keyframe here (animate this)') : 'Move the playhead over this clip to add keyframes'}
+        onClick={() => getState().edit((p) => targets(p).forEach((c) => toggleKeyframe(c, prop, t)))}
+      >◆</button>
+      {animated && <button className="kf-nav" title="Next keyframe" onClick={() => jump(1)}>›</button>}
+    </span>
+  );
+  return (
+    <Slider
+      label={props.label}
+      value={value}
+      min={props.min}
+      max={props.max}
+      step={props.step}
+      format={props.format}
+      extra={extra}
+      onChange={(p, v) =>
+        targets(p).forEach((c) => {
+          const tin = t >= c.start && t <= clipEnd(c);
+          if (tin) setValueAt(c, prop, t, v);
+          else if (!c.keyframes?.[prop]?.length) c[prop] = v;
+        })
+      }
+    />
+  );
+}
+
+/** Ease choice for keyframes sitting under the playhead. */
+function EaseRow({ clip, targets }: { clip: Clip; targets: (p: Project) => Clip[] }) {
+  const t = useStore((s) => s.playhead);
+  const edit = useStore((s) => s.edit);
+  const here = ANIM_PROPS.map((p) => keyframeAt(clip, p, t)).filter(Boolean);
+  if (!isAnimated(clip)) return null;
+  const count = keyframeTimes(clip).length;
+  return (
+    <div className="field">
+      <label><span>{here.length ? 'Keyframe here moves to the next one' : `${count} keyframe${count === 1 ? '' : 's'} on this clip`}</span></label>
+      {here.length > 0 && (
+        <div className="seg">
+          {(['smooth', 'linear', 'hold'] as Ease[]).map((e) => (
+            <button key={e} className={here[0]!.ease === e ? 'active' : ''} onClick={() => edit((p) => targets(p).forEach((c) => setEaseAt(c, t, e)))}>
+              {e === 'smooth' ? 'Smoothly' : e === 'linear' ? 'Steadily' : 'Jump (hold)'}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function resetTransform(c: Clip) {
+  Object.assign(c, { scale: 1, x: 0, y: 0, rotation: 0, mirror: false, opacity: 1 });
+  if (c.keyframes) for (const p of ['scale', 'x', 'y', 'rotation', 'opacity'] as AnimProp[]) delete c.keyframes[p];
 }
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -78,22 +167,26 @@ function ClipInspector({ clip, project }: { clip: Clip; project: Project }) {
           {clip.frame === 'blur' && (
             <Slider label="Background blur" value={clip.blurAmount} min={2} max={100} step={1} onChange={(p, v) => setAll((c) => (c.blurAmount = v))(p)} />
           )}
-          <Slider label="Scale" value={clip.scale} min={0.1} max={4} step={0.01} format={pct} onChange={(p, v) => setAll((c) => (c.scale = v))(p)} />
+          <AnimSlider clip={clip} prop="scale" targets={targets} label="Scale" min={0.1} max={4} step={0.01} format={pct} />
           <div className="row">
-            <Slider label="Position X" value={clip.x} min={-1} max={1} step={0.001} format={pct} onChange={(p, v) => setAll((c) => (c.x = v))(p)} />
-            <Slider label="Position Y" value={clip.y} min={-1} max={1} step={0.001} format={pct} onChange={(p, v) => setAll((c) => (c.y = v))(p)} />
+            <AnimSlider clip={clip} prop="x" targets={targets} label="Position X" min={-1} max={1} step={0.001} format={pct} />
+            <AnimSlider clip={clip} prop="y" targets={targets} label="Position Y" min={-1} max={1} step={0.001} format={pct} />
           </div>
-          <Slider label="Rotation" value={clip.rotation} min={-180} max={180} step={0.5} format={(v) => `${v}°`} onChange={(p, v) => setAll((c) => (c.rotation = v))(p)} />
-          <Slider label="Opacity" value={clip.opacity} min={0} max={1} step={0.01} format={pct} onChange={(p, v) => setAll((c) => (c.opacity = v))(p)} />
+          <AnimSlider clip={clip} prop="rotation" targets={targets} label="Rotation" min={-180} max={180} step={0.5} format={(v) => `${Math.round(v * 10) / 10}°`} />
+          <AnimSlider clip={clip} prop="opacity" targets={targets} label="Opacity" min={0} max={1} step={0.01} format={pct} />
+          <EaseRow clip={clip} targets={targets} />
           <div className="row" style={{ marginBottom: 12 }}>
             <button className={clip.mirror ? 'active' : ''} onClick={() => edit(setAll((c) => (c.mirror = !clip.mirror)))}>Mirror</button>
-            <button onClick={() => edit(setAll((c) => Object.assign(c, { scale: 1, x: 0, y: 0, rotation: 0, mirror: false, opacity: 1 })))}>Reset</button>
+            <button onClick={() => edit(setAll(resetTransform))}>Reset</button>
           </div>
         </>
       )}
 
       {!isVideo && (
-        <Slider label="Volume" value={clip.volume} min={0} max={3} step={0.01} format={db} onChange={(p, v) => setAll((c) => (c.volume = v))(p)} />
+        <>
+          <AnimSlider clip={clip} prop="volume" targets={targets} label="Volume" min={0} max={3} step={0.01} format={db} />
+          <EaseRow clip={clip} targets={targets} />
+        </>
       )}
 
       <div className="section">Fades</div>
@@ -111,6 +204,46 @@ function ClipInspector({ clip, project }: { clip: Clip; project: Project }) {
           }} />
       </div>
       <div className="hint">Source {clip.in.toFixed(2)}s to {clip.out.toFixed(2)}s{media && media.kind !== 'image' ? ` of ${media.duration.toFixed(2)}s` : ''}. Drag a clip edge on the timeline to bring back trimmed footage.</div>
+    </>
+  );
+}
+
+function EffectInspector({ clip, project }: { clip: Clip; project: Project }) {
+  const edit = useStore((s) => s.edit);
+  const selection = useStore((s) => s.selection);
+  const targets = (p: Project) => p.clips.filter((c) => selection.includes(c.id) && c.effect);
+  const fx = (fn: (c: Clip) => void) => (p: Project) => targets(p).forEach(fn);
+  const e = clip.effect!;
+  return (
+    <>
+      <div className="hint" style={{ marginBottom: 10 }}>
+        <b style={{ color: 'var(--text)' }}>{e.type === 'blur' ? 'Blur box' : 'Pixelate box'}</b> · {timecode(clip.start, project.fps)} · {clipDuration(clip).toFixed(2)}s
+        <br />
+        Hides whatever is under it. Drag the box in the preview, or its edges on the timeline to change when it shows.
+      </div>
+      <div className="field">
+        <div className="seg">
+          <button className={e.type === 'blur' ? 'active' : ''} onClick={() => edit(fx((c) => { c.effect!.type = 'blur'; c.effect!.amount = 30; }))}>Blur</button>
+          <button className={e.type === 'pixelate' ? 'active' : ''} onClick={() => edit(fx((c) => { c.effect!.type = 'pixelate'; c.effect!.amount = 24; }))}>Pixelate</button>
+        </div>
+      </div>
+      <div className="field">
+        <div className="seg">
+          <button className={e.shape === 'rect' ? 'active' : ''} onClick={() => edit(fx((c) => (c.effect!.shape = 'rect')))}>Box</button>
+          <button className={e.shape === 'ellipse' ? 'active' : ''} onClick={() => edit(fx((c) => (c.effect!.shape = 'ellipse')))}>Oval</button>
+        </div>
+      </div>
+      <Slider label="Strength" value={e.amount} min={4} max={80} step={1} onChange={(p, v) => fx((c) => (c.effect!.amount = v))(p)} />
+      <div className="row">
+        <Slider label="Width" value={e.w} min={0.02} max={1} step={0.005} format={pct} onChange={(p, v) => fx((c) => (c.effect!.w = v))(p)} />
+        <Slider label="Height" value={e.h} min={0.02} max={1} step={0.005} format={pct} onChange={(p, v) => fx((c) => (c.effect!.h = v))(p)} />
+      </div>
+      <div className="row">
+        <AnimSlider clip={clip} prop="x" targets={targets} label="Position X" min={-0.5} max={0.5} step={0.001} format={pct} />
+        <AnimSlider clip={clip} prop="y" targets={targets} label="Position Y" min={-0.5} max={0.5} step={0.001} format={pct} />
+      </div>
+      <EaseRow clip={clip} targets={targets} />
+      <div className="hint">To follow something moving: put the playhead where it starts, press ◆ on X and Y, then move the playhead and drag the box. A keyframe is added each time.</div>
     </>
   );
 }
@@ -172,8 +305,10 @@ export default function Inspector() {
   const clip = selection.length ? project.clips.find((c) => c.id === selection[0]) : undefined;
   return (
     <div className="panel">
-      <div className="panel-head">{clip ? 'Clip' : 'Project'}</div>
-      <div className="panel-body">{clip ? <ClipInspector clip={clip} project={project} /> : <ProjectInspector project={project} />}</div>
+      <div className="panel-head">{clip ? (clip.effect ? 'Blur box' : 'Clip') : 'Project'}</div>
+      <div className="panel-body">
+        {clip ? clip.effect ? <EffectInspector clip={clip} project={project} /> : <ClipInspector clip={clip} project={project} /> : <ProjectInspector project={project} />}
+      </div>
     </div>
   );
 }
