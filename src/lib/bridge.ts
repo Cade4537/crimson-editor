@@ -55,6 +55,7 @@ export interface CrimsonBridge {
   pickMedia(): Promise<string[]>;
   probe(paths: string[]): Promise<ProbeResult[]>;
   analyze(info: ProbeInfo): Promise<boolean>;
+  derive(opts: { kind: 'freeze' | 'reverse'; path: string; at?: number; start?: number; duration?: number; fps?: number }): Promise<ProbeInfo>;
   makeProxy(info: ProbeInfo): Promise<string | null>;
   onProxyProgress(fn: (p: { path: string; fraction: number }) => void): Unsub;
   relink(oldPath: string): Promise<ProbeInfo | null>;

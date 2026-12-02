@@ -1,6 +1,7 @@
 // Keyframe math shared by the preview, the inspector and the timeline. The exporter builds the
 // same curves as FFmpeg expressions (electron/exportGraph.js).
 import type { AnimProp, Clip, Ease, Keyframe } from './types';
+import { srcAt, timeAtSrc } from './types';
 
 export const ANIM_PROPS: AnimProp[] = ['scale', 'x', 'y', 'rotation', 'opacity', 'volume'];
 
@@ -29,7 +30,7 @@ export function valueAtSource(kfs: Keyframe[] | undefined, fallback: number, src
   return last.v;
 }
 
-export const sourceTimeAt = (c: Clip, t: number) => c.in + (t - c.start);
+export const sourceTimeAt = (c: Clip, t: number) => srcAt(c, t);
 
 /** A property's value at a timeline time. */
 export function valueAt(c: Clip, prop: AnimProp, t: number): number {
@@ -56,7 +57,7 @@ export function keyframeAt(c: Clip, prop: AnimProp, t: number): Keyframe | undef
 /** Every keyframe time on a clip (timeline seconds), for drawing diamonds and jumping. */
 export function keyframeTimes(c: Clip): number[] {
   const set = new Set<number>();
-  for (const p of ANIM_PROPS) for (const k of c.keyframes?.[p] ?? []) set.add(c.start + (k.t - c.in));
+  for (const p of ANIM_PROPS) for (const k of c.keyframes?.[p] ?? []) set.add(timeAtSrc(c, k.t));
   return [...set].sort((a, b) => a - b);
 }
 

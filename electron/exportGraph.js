@@ -10,7 +10,34 @@ const EPS = 1e-6;
 const MAX_INPUTS_PER_CHUNK = 24;
 const MAX_CHUNK_SECONDS = 300;
 
-const clipEnd = (c) => c.start + (c.out - c.in);
+const { hasRamp, clipDuration, clipEnd, srcAt, reshaped } = require('./speed');
+
+/**
+ * Turn transitions into export layers: the two clips are shortened so they stop at the
+ * transition, and a transition layer covers it, holding both clips extended into the overlap.
+ * Mirrors transitionWindows in src/lib/transitions.ts.
+ */
+function expandTransitions(project) {
+  const tol = 0.5 / project.fps;
+  const clips = project.clips.map((c) => ({ ...c }));
+  const extra = [];
+  for (const b of clips) {
+    if (!b.transition || b.effect) continue;
+    const a = clips.find((o) => o.id !== b.id && o.trackId === b.trackId && !o.effect && Math.abs(clipEnd(o) - b.start) <= tol);
+    if (!a) continue;
+    const d = Math.min(b.transition.duration, Math.max(0.1, Math.min(clipDuration(a), clipDuration(b))));
+    const t0 = b.start - d / 2;
+    const t1 = b.start + d / 2;
+    const aExt = { ...reshaped(a, t0, t1), fadeIn: 0, fadeOut: 0, transition: undefined };
+    const bExt = { ...reshaped(b, t0, t1), fadeIn: 0, fadeOut: 0, transition: undefined };
+    Object.assign(a, reshaped(a, a.start, t0));
+    a.fadeOut = Math.min(a.fadeOut, clipDuration(a));
+    Object.assign(b, reshaped(b, t1, clipEnd(b)));
+    b.fadeIn = 0;
+    extra.push({ id: `xf_${b.id}`, mediaId: '', trackId: b.trackId, start: t0, in: 0, out: d, volume: 0, xfade: { type: b.transition.type, d, a: aExt, b: bExt } });
+  }
+  return { ...project, clips: [...clips, ...extra] };
+}
 const num = (n) => (Math.round(n * 1e6) / 1e6).toString();
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 
@@ -31,7 +58,7 @@ function exportClips(project) {
     const layer = videoTracks.length - 1 - i; // bottom video track draws first
     for (const c of project.clips) {
       if (c.trackId !== t.id) continue;
-      if (c.effect) {
+      if (c.effect || c.xfade) {
         video.push({ clip: c, media: null, layer });
         continue;
       }
@@ -43,7 +70,7 @@ function exportClips(project) {
     if (!audible.has(t.id)) continue;
     for (const c of project.clips) {
       const m = media.get(c.mediaId);
-      if (c.trackId === t.id && m && m.hasAudio && !m.missing && (c.volume > 0 || kfs(c, 'volume'))) audio.push({ clip: c, media: m });
+      if (c.trackId === t.id && m && m.hasAudio && !m.missing && !hasRamp(c) && (c.volume > 0 || kfs(c, 'volume'))) audio.push({ clip: c, media: m });
     }
   }
   return { video, audio };
@@ -51,6 +78,7 @@ function exportClips(project) {
 
 /** Split [start, end) into chunks on frame boundaries, each touching only a limited number of clips. */
 function planChunks(project, start, end, maxInputs = MAX_INPUTS_PER_CHUNK) {
+  project = expandTransitions(project);
   const fps = project.fps;
   const toFrame = (t) => Math.round(t * fps) / fps;
   start = toFrame(start);
@@ -64,7 +92,10 @@ function planChunks(project, start, end, maxInputs = MAX_INPUTS_PER_CHUNK) {
       if (f > start && f < end) cuts.add(f);
     }
   }
-  const points = [...cuts].sort((a, b) => a - b);
+  // a transition is rendered in one piece: no chunk edge inside it
+  const windows = all.filter((c) => c.xfade).map((c) => [c.start, clipEnd(c)]);
+  const inside = (t) => windows.some(([a, b]) => t > a + EPS && t < b - EPS);
+  const points = [...cuts].filter((t) => !inside(t)).sort((a, b) => a - b);
   const touching = (s, e) => all.filter((c) => c.start < e - EPS && clipEnd(c) > s + EPS).length;
   const chunks = [];
   let i = 0;
@@ -82,7 +113,7 @@ function planChunks(project, start, end, maxInputs = MAX_INPUTS_PER_CHUNK) {
   const out = [];
   for (const ch of chunks) {
     let s = ch.start;
-    while (ch.end - s > MAX_CHUNK_SECONDS + EPS) {
+    while (ch.end - s > MAX_CHUNK_SECONDS + EPS && !inside(toFrame(s + MAX_CHUNK_SECONDS))) {
       const e = toFrame(s + MAX_CHUNK_SECONDS);
       out.push({ start: s, end: e });
       s = e;
@@ -97,7 +128,7 @@ function planChunks(project, start, end, maxInputs = MAX_INPUTS_PER_CHUNK) {
  * fade that began in the previous chunk continues correctly.
  */
 function clipWindow(c, chunk) {
-  const dur = c.out - c.in;
+  const dur = clipDuration(c);
   const skip = Math.max(0, chunk.start - c.start);
   const len = Math.min(clipEnd(c), chunk.end) - Math.max(c.start, chunk.start);
   let lead = 0;
@@ -105,9 +136,20 @@ function clipWindow(c, chunk) {
   if (c.fadeOut > 0 && skip > dur - c.fadeOut) lead = Math.max(lead, Math.min(skip, skip - (dur - c.fadeOut)));
   const fadeInSt = skip < c.fadeIn ? lead - skip : null; // 0 when used
   const fadeOutSt = c.fadeOut > 0 ? dur - c.fadeOut - skip + lead : null;
+  const tStart = c.start + skip - lead; // timeline time of the first frame read
+  let seek = srcAt(c, tStart);
+  let padStart = 0;
+  if (seek < 0) {
+    // a transition reaches before the start of the footage: hold the first frame
+    padStart = -seek / (c.speed || 1);
+    seek = 0;
+  }
   return {
-    seek: c.in + skip - lead,
-    read: len + lead,
+    seek,
+    padStart,
+    read: Math.max(0.001, srcAt(c, c.start + skip + len) - seek), // source seconds to read
+    tStart,
+    tLen: len + lead, // timeline seconds of the stream after speed is applied
     len,
     lead,
     offset: Math.max(0, c.start - chunk.start),
@@ -154,7 +196,7 @@ function kfExpr(c, prop, T) {
 }
 
 /** Sampled values of a property (for sendcmd), at most `rate` per second. */
-function kfSamples(c, prop, fromSrc, toSrc, rate) {
+function kfSamples(c, prop, win, rate) {
   const list = kfs(c, prop);
   const at = (src) => {
     if (src <= list[0].t) return list[0].v;
@@ -173,11 +215,59 @@ function kfSamples(c, prop, fromSrc, toSrc, rate) {
   };
   const out = [];
   let prev = null;
-  for (let s = fromSrc; s <= toSrc + 1e-9; s += 1 / rate) {
-    const v = Math.round(at(s) * 1000) / 1000;
-    if (v !== prev) out.push([s - fromSrc, v]);
+  for (let x = 0; x <= win.tLen + 1e-9; x += 1 / rate) {
+    const v = Math.round(at(srcAt(c, win.tStart + x)) * 1000) / 1000;
+    if (v !== prev) out.push([x, v]);
     prev = v;
   }
+  return out;
+}
+
+/** Piecewise linear expression of f(x) for x in [0, span], sampled n times. */
+function piecewise(f, span, xVar, n = 48) {
+  const xs = Array.from({ length: n + 1 }, (_, i) => (span * i) / n);
+  const ys = xs.map(f);
+  let expr = num(ys[n]);
+  for (let i = n - 1; i >= 0; i--) {
+    const slope = (ys[i + 1] - ys[i]) / Math.max(1e-9, xs[i + 1] - xs[i]);
+    expr = `if(lt(${xVar},${num(xs[i + 1])}),${num(ys[i])}+${num(slope)}*(${xVar}-${num(xs[i])}),${expr})`;
+  }
+  return expr;
+}
+
+/** Expression for the source time, given x = seconds since the stream start on the timeline. */
+function srcExpr(c, win, xVar) {
+  if (!hasRamp(c)) return `(${num(win.seek)}+(${xVar})*${num(c.speed || 1)})`;
+  return `(${piecewise((x) => srcAt(c, win.tStart + x), win.tLen, xVar)})`;
+}
+
+/** Filter that plays the footage at the clip's speed (stream times become timeline times). */
+function speedFilter(c, win) {
+  if (hasRamp(c)) {
+    // invert source time -> timeline time by sampling
+    const n = 64;
+    const ts = Array.from({ length: n + 1 }, (_, i) => (win.tLen * i) / n);
+    const ss = ts.map((t) => srcAt(c, win.tStart + t) - win.seek);
+    let expr = num(ts[n]);
+    for (let i = n - 1; i >= 0; i--) {
+      const slope = (ts[i + 1] - ts[i]) / Math.max(1e-9, ss[i + 1] - ss[i]);
+      expr = `if(lt(T,${num(ss[i + 1])}),${num(ts[i])}+${num(slope)}*(T-${num(ss[i])}),${expr})`;
+    }
+    return `setpts='(${expr})/TB'`;
+  }
+  const sp = c.speed || 1;
+  return Math.abs(sp - 1) > 1e-6 ? `setpts=PTS/${num(sp)}` : null;
+}
+
+/** atempo filters for a constant speed (each step must stay within 0.5 to 100). */
+function atempo(speed) {
+  const out = [];
+  let s = speed;
+  while (s < 0.5) {
+    out.push('atempo=0.5');
+    s /= 0.5;
+  }
+  if (Math.abs(s - 1) > 1e-6) out.push(`atempo=${num(s)}`);
   return out;
 }
 
@@ -215,7 +305,7 @@ function transformLayer(c, m, W, H, src, out, win, fps) {
   // The transform repeats the outermost pixels into empty space, so keep a transparent border.
   const cw = even(Math.max(W, w) + 8);
   const ch = even(Math.max(H, h) + 8);
-  const T = `(${num(win.seek)}+in/${fps})`;
+  const T = srcExpr(c, win, `in/${fps}`);
   const S = `((${kfExpr(c, 'scale', T)})/${num(sBase)})`;
   const A = `((${kfExpr(c, 'rotation', T)})*PI/180)`;
   const cx = `(${cw / 2}+(${kfExpr(c, 'x', T)})*${W})`;
@@ -240,11 +330,11 @@ function transformLayer(c, m, W, H, src, out, win, fps) {
 /** FFmpeg filters that place one video clip in the frame (mirrors src/lib/compose.ts). */
 function layerFilters(c, m, W, H, inLabel, outLabel, win, fps) {
   const parts = [];
-  const pre = [`setpts=PTS-STARTPTS`, `fps=${fps}`];
+  const pre = [`setpts=PTS-STARTPTS`, speedFilter(c, win), `fps=${fps}`, win.padStart > 0 ? `tpad=start_mode=clone:start_duration=${num(win.padStart)}` : null].filter(Boolean);
   if (c.mirror) pre.push('hflip');
   const post = ['format=rgba'];
   if (kfs(c, 'opacity')) {
-    const samples = kfSamples(c, 'opacity', win.seek, win.seek + win.read, Math.min(fps, 30));
+    const samples = kfSamples(c, 'opacity', win, Math.min(fps, 30));
     const cmds = samples.map(([t, v]) => `${num(t)} colorchannelmixer@op aa ${num(Math.max(0, Math.min(1, v)))}`).join(';');
     post.push(`sendcmd=c='${cmds}'`, `colorchannelmixer@op=aa=${num(Math.max(0, Math.min(1, samples[0] ? samples[0][1] : c.opacity)))}`);
   } else if (c.opacity != null && c.opacity < 1) post.push(`colorchannelmixer=aa=${num(Math.max(0, c.opacity))}`);
@@ -281,7 +371,7 @@ function effectFilters(c, W, H, chunk, base, out, fps) {
   const rw = even(Math.max(4, Math.min(W, e.w * W)));
   const rh = even(Math.max(4, Math.min(H, e.h * H)));
   const start = c.start - chunk.start; // chunk time where the box appears
-  const end = start + (c.out - c.in);
+  const end = start + clipDuration(c);
   const T = `(${num(c.in - start)}+t)`; // source time of the box
   const X = `clip(${W / 2}+(${kfExpr(c, 'x', T)})*${W}-${rw / 2},0,${W - rw})`;
   const Y = `clip(${H / 2}+(${kfExpr(c, 'y', T)})*${H}-${rh / 2},0,${H - rh})`;
@@ -303,6 +393,7 @@ function effectFilters(c, W, H, chunk, base, out, fps) {
 
 /** Arguments for rendering the video of one chunk (no audio). */
 function videoChunkArgs(project, chunk, outFile, opts) {
+  project = expandTransitions(project);
   const W = even(project.width);
   const H = even(project.height);
   const fps = project.fps;
@@ -312,6 +403,7 @@ function videoChunkArgs(project, chunk, outFile, opts) {
     .filter(({ clip }) => clip.start < chunk.end - EPS && clipEnd(clip) > chunk.start + EPS)
     .sort((a, b) => a.layer - b.layer);
   const args = ['-y'];
+  const mediaById = new Map(project.media.map((m) => [m.id, m]));
   const filters = [`color=c=black:s=${W}x${H}:r=${fps}:d=${num(len)},format=rgba[base0]`];
   let base = 'base0';
   let inputs = 0;
@@ -319,6 +411,30 @@ function videoChunkArgs(project, chunk, outFile, opts) {
     const next = `base${i + 1}`;
     if (clip.effect) {
       filters.push(...effectFilters(clip, W, H, chunk, base, next, fps));
+      base = next;
+      return;
+    }
+    if (clip.xfade) {
+      // both clips on their own black frame, blended by FFmpeg's xfade, then laid on top
+      const { type, d } = clip.xfade;
+      const sides = [];
+      for (const side of ['a', 'b']) {
+        const ext = clip.xfade[side];
+        const m = mediaById.get(ext.mediaId);
+        const label = `x${i}${side}`;
+        filters.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${num(d)},format=rgba[${label}c]`);
+        if (m && !m.missing && m.hasVideo) {
+          const win = clipWindow(ext, { start: clip.start, end: clip.start + d });
+          if (m.kind === 'image') args.push('-loop', '1', '-framerate', String(fps), '-t', num(win.read), '-i', m.path);
+          else args.push('-ss', num(win.seek), '-t', num(win.read), '-i', m.path);
+          const { parts, x, y } = layerFilters(ext, m, W, H, `${inputs++}:v`, `${label}l`, win, fps);
+          filters.push(...parts);
+          filters.push(`[${label}c][${label}l]overlay=x=${x}:y=${y}:eof_action=${side === 'a' ? 'repeat' : 'pass'}:format=auto,format=yuv420p,settb=AVTB[${label}]`);
+        } else filters.push(`[${label}c]format=yuv420p,settb=AVTB[${label}]`);
+        sides.push(label);
+      }
+      filters.push(`[${sides[0]}][${sides[1]}]xfade=transition=${type}:duration=${num(Math.max(1 / fps, d - 1 / fps))}:offset=0,format=rgba,setpts=PTS-STARTPTS+${num(clip.start - chunk.start)}/TB[l${i}]`);
+      filters.push(`[${base}][l${i}]overlay=x=0:y=0:eof_action=pass:format=auto[${next}]`);
       base = next;
       return;
     }
@@ -348,8 +464,8 @@ function audioChunkArgs(project, chunk, outFile) {
   clips.forEach(({ clip, media }, i) => {
     const win = clipWindow(clip, chunk);
     args.push('-ss', num(win.seek), '-t', num(win.read), '-i', media.path);
-    const vol = kfs(clip, 'volume') ? `volume=volume='${kfExpr(clip, 'volume', `(${num(win.seek)}+t)`)}':eval=frame` : `volume=${num(clip.volume)}`;
-    const chain = ['asetpts=PTS-STARTPTS', 'aresample=48000', 'aformat=sample_fmts=fltp:channel_layouts=stereo', vol];
+    const vol = kfs(clip, 'volume') ? `volume=volume='${kfExpr(clip, 'volume', srcExpr(clip, win, 't'))}':eval=frame` : `volume=${num(clip.volume)}`;
+    const chain = ['asetpts=PTS-STARTPTS', 'aresample=48000', 'aformat=sample_fmts=fltp:channel_layouts=stereo', ...atempo(clip.speed || 1), vol];
     if (win.fadeIn) chain.push(`afade=t=in:st=${num(win.fadeIn.st)}:d=${num(win.fadeIn.d)}`);
     if (win.fadeOut) chain.push(`afade=t=out:st=${num(win.fadeOut.st)}:d=${num(win.fadeOut.d)}`);
     if (win.lead > 0) chain.push(`atrim=start=${num(win.lead)}`, 'asetpts=PTS-STARTPTS');
@@ -367,4 +483,4 @@ function audioChunkArgs(project, chunk, outFile) {
   return args;
 }
 
-module.exports = { planChunks, videoChunkArgs, audioChunkArgs, encoderArgs, exportClips, clipWindow, kfExpr };
+module.exports = { expandTransitions, planChunks, videoChunkArgs, audioChunkArgs, encoderArgs, exportClips, clipWindow, kfExpr };

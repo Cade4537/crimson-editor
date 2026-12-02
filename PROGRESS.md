@@ -1,19 +1,19 @@
 # Crimson Editor progress
 
-**Overall: 52%** (as of v0.4.0)
+**Overall: 63%** (as of v0.5.0)
 
 Each plan section has a weight for how much work it is. Its share of the total counts toward the percentage by how much of it is done.
 
 | Section | Weight | Done | Notes |
 |---|---|---|---|
 | Media | 4 | 100% | |
-| Timeline and editing | 8 | 88% | Reverse and freeze frame still to do |
-| Media visualization | 5 | 70% | Beat detection, beat snapping, speed curve markers, color labels still to do |
+| Timeline and editing | 8 | 100% | |
+| Media visualization | 5 | 75% | Beat detection, beat snapping, color labels still to do |
 | Dead space removal | 4 | 92% | Removed sections panel still to do |
-| Horizontal to vertical | 3 | 80% | Keyframed crop position still to do |
+| Horizontal to vertical | 3 | 100% | |
 | Subtitles (local AI) | 6 | 90% | Runs on the CPU; GPU speedup and more animation styles still to do |
-| Keyframes and speed | 8 | 55% | Keyframes done; speed changes and speed ramps still to do |
-| Transitions | 6 | 0% | Fades only so far |
+| Keyframes and speed | 8 | 100% | |
+| Transitions | 6 | 85% | Custom shader transitions and audio crossfades still to do |
 | Masking and compositing | 5 | 15% | Box and oval blur areas; shape masks on clips, blend modes, picture in picture styling still to do |
 | Background removal | 6 | 0% | |
 | Motion tracking | 6 | 0% | |
@@ -28,6 +28,9 @@ Each plan section has a weight for how much work it is. Its share of the total c
 | Look and distribution | 3 | 85% | Bundled AI models still to do |
 
 ## Release log
+
+### v0.5.0 (63%)
+Speed: 0.25x to 4x presets, a free speed slider (1/8x to 8x), and speed ramps (Montage, Hero, Bullet, Flash in, Flash out) with a curve editor; sound keeps its pitch at constant speeds and is muted on ramps. Every cut, trim, ripple and dead space removal stays frame exact on sped up and ramped clips. Reverse (Ctrl+R, again to undo) and freeze frame (Shift+F, holds 2 seconds and pushes the rest). 19 transitions (dissolve, dips, pushes, wipes, soft wipes, circles, clock, zoom, blur, pixelate) with length control and "use on every cut", shown on the timeline; exports through FFmpeg's xfade so they match the preview.
 
 ### v0.4.0 (52%)
 Keyframes: animate scale, position, rotation, opacity and volume with the ◆ buttons in the clip panel, choose how each keyframe moves to the next (smoothly, steadily or jump), jump between keyframes, and see them as diamonds on timeline clips. Blur boxes for hiding sensitive info: B or the Blur box button adds one at the playhead on a track above everything; choose blur or pixelate, box or oval, strength and size; drag and resize it right in the preview; keyframe its position to follow something moving. Clips can also be dragged and resized in the preview. Exports match the preview, including animated scale and rotation.

@@ -233,6 +233,33 @@ ipcMain.handle('subs:save-srt', async (_e, { text, name }) => {
   return r.filePath;
 });
 
+// Freeze frames and reversed clips are new media files made from a clip's footage.
+ipcMain.handle('media:derive', async (_e, { kind, path: file, at, start, duration, fps }) => {
+  if (!isAllowed(file)) throw new Error('File not imported');
+  const dir = path.join(cacheRoot(), 'derived');
+  fs.mkdirSync(dir, { recursive: true });
+  const key = `${media.cacheKey(file)}-${kind}-${Math.round((at ?? start) * 1000)}-${Math.round((duration || 0) * 1000)}`;
+  const { ffmpeg } = require('./ffmpeg');
+  let out;
+  if (kind === 'freeze') {
+    out = path.join(dir, `${key}.png`);
+    if (!fs.existsSync(out)) await ffmpeg(['-y', '-ss', String(at), '-i', file, '-frames:v', '1', out]).promise;
+  } else {
+    if (duration > 120) throw new Error('Reverse works on clips up to 2 minutes. Split the clip first.');
+    out = path.join(dir, `${key}.mp4`);
+    if (!fs.existsSync(out)) {
+      const tmp = `${out}.tmp.mp4`;
+      const g = String(Math.max(1, Math.round((fps || 30) / 2)));
+      await ffmpeg(['-y', '-ss', String(start), '-t', String(duration), '-i', file, '-vf', 'reverse', '-af', 'areverse', '-c:v', 'libx264', '-preset', 'fast', '-crf', '16', '-g', g, '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k', tmp]).promise;
+      fs.renameSync(tmp, out);
+    }
+  }
+  allow(out);
+  const info = await media.probe(out);
+  info.name = `${path.basename(file).replace(/\.[^.]+$/, '')} (${kind === 'freeze' ? 'freeze frame' : 'reversed'})${path.extname(out)}`;
+  return info;
+});
+
 ipcMain.handle('media:relink', async (_e, oldPath) => {
   const r = await dialog.showOpenDialog(win, { title: `Find ${path.basename(oldPath)}`, properties: ['openFile'], defaultPath: path.dirname(oldPath) });
   if (r.canceled) return null;

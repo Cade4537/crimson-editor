@@ -12,6 +12,8 @@ A free, offline video editor for Windows, built for content creation: gameplay h
 - **Subtitles:** free speech to text on your PC (no account, no limits), styled captions with the spoken word highlighted, editable lines, burned into exports or saved as .srt. Captions stay in sync through every edit
 - **Waveforms:** quiet sections shaded so dead space is visible before cutting
 - **Horizontal to vertical:** one click Full vertical (crop) or Blur fill for the whole project, or per clip
+- **Speed:** presets, a free slider and speed ramps with a curve editor; reverse and freeze frame
+- **Transitions:** 19 types between clips, with one click to use on every cut
 - **Keyframes:** animate scale, position, rotation, opacity and volume, with smooth, steady or jump movement
 - **Blur boxes:** blur or pixelate sensitive info (box or oval), drag them in the preview, and keyframe them to follow movement
 - **Clip settings:** fit, fill or blur fill, scale, position, rotation, mirror, opacity, volume, fades

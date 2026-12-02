@@ -2,7 +2,7 @@
 // Pages are built from the clips on the caption track, so trims, cuts and dead space removal
 // keep captions in sync automatically. electron/ass.js writes the same pages for export.
 import type { CaptionStyle, Captions, Clip, Project, Word } from '../model/types';
-import { clipEnd } from '../model/types';
+import { clipEnd, srcAt, timeAtSrc } from '../model/types';
 
 export const DEFAULT_STYLE: CaptionStyle = {
   size: 0.055,
@@ -67,12 +67,15 @@ export function timelineWords(p: Project): TimedWord[] {
 function addClipWords(out: TimedWord[], c: Clip, words: Word[] | undefined, mediaId: string) {
   if (!words) return;
   const end = clipEnd(c);
+  if (c.ramp && c.ramp.length >= 2) return; // speed ramped clips have no sound, so no captions
+  const lo = srcAt(c, c.start);
+  const hi = srcAt(c, end);
   words.forEach((w, index) => {
     // keep a word if most of it is inside the clip
     const mid = (w.s + w.e) / 2;
-    if (mid < c.in || mid >= c.out) return;
-    const s = Math.max(c.start, c.start + (w.s - c.in));
-    const e = Math.min(end, c.start + (w.e - c.in));
+    if (mid < lo || mid >= hi) return;
+    const s = Math.max(c.start, timeAtSrc(c, w.s));
+    const e = Math.min(end, timeAtSrc(c, w.e));
     if (e - s > 0.01) out.push({ s, e, w: w.w, mediaId, index });
   });
 }

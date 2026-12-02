@@ -2,7 +2,7 @@
 // the store runs them inside immer's produce(), so the real project stays immutable and every
 // edit becomes one undo step.
 
-import { BlurEffect, Clip, MediaItem, Project, Track, TrackKind, clipEnd } from './types';
+import { BlurEffect, Clip, MediaItem, Project, SpeedPoint, Track, TrackKind, clipDuration, clipEnd, reshape, timeAtSrc } from './types';
 
 /** Shortest a clip can be trimmed to, in seconds. */
 export const MIN_CLIP = 1 / 30;
@@ -110,19 +110,15 @@ export function clearRange(p: Project, trackId: string, start: number, end: numb
     if (cs >= start - EPS && ce <= end + EPS) return false; // fully covered
     if (cs < start && ce > end) {
       // covers both sides: keep the left part and add the right part
-      const right: Clip = { ...c, id: uid('clp'), linkId: undefined, in: c.in + (end - cs), start: end };
-      c.out = c.in + (start - cs);
+      const right: Clip = { ...c, id: uid('clp'), linkId: undefined };
+      reshape(right, end, ce);
+      reshape(c, cs, start);
       c.linkId = undefined; // its partner on another track is not cut, so the pair is unlinked
       added.push(right);
       return true;
     }
-    if (cs < start) {
-      c.out = c.in + (start - cs);
-      return true;
-    }
-    // overlaps the end of the range
-    c.in += end - cs;
-    c.start = end;
+    if (cs < start) reshape(c, cs, start);
+    else reshape(c, end, ce);
     return true;
   });
   p.clips.push(...added);
@@ -211,20 +207,17 @@ export function trimClip(p: Project, id: string, edge: 'start' | 'end', time: nu
   if (edge === 'start') {
     delta = time - clip.start;
     for (const c of group) {
-      delta = Math.max(delta, -c.in, -c.start); // cannot go before the source start or timeline zero
-      delta = Math.min(delta, c.out - c.in - MIN_CLIP);
+      delta = Math.max(delta, timeAtSrc(c, 0) - c.start, -c.start); // source start, timeline zero
+      delta = Math.min(delta, clipDuration(c) - MIN_CLIP);
     }
-    for (const c of group) {
-      c.in += delta;
-      c.start += delta;
-    }
+    for (const c of group) reshape(c, c.start + delta, clipEnd(c));
   } else {
     delta = time - clipEnd(clip);
     for (const c of group) {
-      delta = Math.min(delta, sourceLength(p, c) - c.out);
-      delta = Math.max(delta, MIN_CLIP - (c.out - c.in));
+      delta = Math.min(delta, timeAtSrc(c, sourceLength(p, c)) - clipEnd(c));
+      delta = Math.max(delta, MIN_CLIP - clipDuration(c));
     }
-    for (const c of group) c.out += delta;
+    for (const c of group) reshape(c, c.start, clipEnd(c) + delta);
   }
   const keep = new Set(group.map((c) => c.id));
   for (const c of group) clearRange(p, c.trackId, c.start, clipEnd(c), keep);
@@ -248,17 +241,12 @@ export function rippleTrim(p: Project, id: string, edge: 'start' | 'end', time: 
   let grow: number;
   if (edge === 'end') {
     grow = time - oldEnd;
-    for (const c of group) {
-      grow = Math.min(grow, sourceLength(p, c) - c.out);
-      grow = Math.max(grow, MIN_CLIP - (c.out - c.in));
-    }
+    for (const c of group) grow = Math.min(grow, timeAtSrc(c, sourceLength(p, c)) - clipEnd(c));
   } else {
     grow = clip.start - time; // dragging the start edge left reveals earlier footage
-    for (const c of group) {
-      grow = Math.min(grow, c.in);
-      grow = Math.max(grow, MIN_CLIP - (c.out - c.in));
-    }
+    for (const c of group) grow = Math.min(grow, c.start - timeAtSrc(c, 0));
   }
+  for (const c of group) grow = Math.max(grow, MIN_CLIP - clipDuration(c));
   if (Math.abs(grow) < EPS) return;
   const later = p.clips.filter((c) => !groupIds.has(c.id) && c.start >= oldEnd - EPS && !findTrack(p, c.trackId)?.locked);
   if (grow < 0) {
@@ -270,14 +258,19 @@ export function rippleTrim(p: Project, id: string, edge: 'start' | 'end', time: 
         .reduce((m, o) => Math.max(m, clipEnd(o)), 0);
       const groupBefore = group.filter((g) => g.trackId === c.trackId);
       // on the trimmed clip's own track the clip itself shrinks out of the way
-      const limit = groupBefore.length ? Math.max(before, ...groupBefore.map((g) => g.start + (g.out - g.in) + grow)) : before;
+      const limit = groupBefore.length ? Math.max(before, ...groupBefore.map((g) => clipEnd(g) + grow)) : before;
       grow = Math.max(grow, limit - c.start);
     }
     if (grow >= -EPS) return;
   }
   for (const c of group) {
-    if (edge === 'end') c.out += grow;
-    else c.in -= grow;
+    // the start edge keeps its place on the timeline and reveals earlier footage
+    if (edge === 'end') reshape(c, c.start, clipEnd(c) + grow);
+    else {
+      const s0 = c.start;
+      reshape(c, c.start - grow, clipEnd(c));
+      c.start = s0;
+    }
   }
   for (const c of later) c.start += grow;
   sortClips(p);
@@ -292,15 +285,16 @@ export function splitAt(p: Project, time: number, ids?: string[]): string[] {
   for (const c of p.clips) {
     if (targets && !targets.has(c.id)) continue;
     if (findTrack(p, c.trackId)?.locked) continue;
-    if (time <= c.start + MIN_CLIP || time >= clipEnd(c) - MIN_CLIP) continue;
-    const cut = c.in + (time - c.start);
+    const end = clipEnd(c);
+    if (time <= c.start + MIN_CLIP || time >= end - MIN_CLIP) continue;
     let link: string | undefined;
     if (c.linkId) {
       link = newLinks.get(c.linkId) ?? uid('lnk');
       newLinks.set(c.linkId, link);
     }
-    const right: Clip = { ...c, id: uid('clp'), in: cut, start: time, linkId: link, fadeIn: 0 };
-    c.out = cut;
+    const right: Clip = { ...c, id: uid('clp'), linkId: link, fadeIn: 0, transition: undefined };
+    reshape(right, time, end);
+    reshape(c, c.start, time);
     c.fadeOut = 0;
     added.push(right);
     created.push(right.id);
@@ -366,17 +360,19 @@ export function rippleRemoveRange(p: Project, start: number, end: number, trackI
         link = newLinks.get(c.linkId) ?? uid('lnk');
         newLinks.set(c.linkId, link);
       }
-      added.push({ ...c, id: uid('clp'), linkId: link, in: c.in + (end - cs), start, fadeIn: 0 });
-      c.out = c.in + (start - cs);
+      const right: Clip = { ...c, id: uid('clp'), linkId: link, fadeIn: 0, transition: undefined };
+      reshape(right, end, ce);
+      right.start = start;
+      added.push(right);
+      reshape(c, cs, start);
       c.fadeOut = 0;
       return true;
     }
-    if (cs < start) {
-      c.out = c.in + (start - cs);
-      return true;
+    if (cs < start) reshape(c, cs, start);
+    else {
+      reshape(c, end, ce);
+      c.start = start;
     }
-    c.in += end - cs;
-    c.start = start;
     return true;
   });
   p.clips.push(...added);
@@ -464,6 +460,33 @@ export function pasteClips(p: Project, copied: Clip[], at: number): string[] {
   p.clips.push(...fresh);
   sortClips(p);
   return [...ids];
+}
+
+/**
+ * Change the speed (or speed ramp) of clips and their linked partners. Clips keep their start
+ * and footage; later clips on the same tracks slide to close or open the difference.
+ */
+export function setClipSpeed(p: Project, ids: string[], speed: number, ramp?: SpeedPoint[]) {
+  const group = p.clips.filter((c) => withLinked(p, ids).has(c.id) && !c.effect && !findTrack(p, c.trackId)?.locked);
+  // handle each clip from the latest back so earlier shifts don't move later targets twice
+  for (const c of [...group].sort((a, b) => b.start - a.start)) {
+    const oldEnd = clipEnd(c);
+    c.speed = Math.min(16, Math.max(0.05, speed));
+    if (ramp && ramp.length >= 2) c.ramp = ramp.map((x) => ({ ...x }));
+    else delete c.ramp;
+    // keyframes and fades are in source/timeline seconds; fades must fit the new length
+    c.fadeIn = Math.min(c.fadeIn, clipDuration(c));
+    c.fadeOut = Math.min(c.fadeOut, clipDuration(c));
+    const diff = clipEnd(c) - oldEnd;
+    for (const o of p.clips) if (o.trackId === c.trackId && o.id !== c.id && o.start >= oldEnd - EPS) o.start += diff;
+  }
+  sortClips(p);
+}
+
+/** Make room at a time on every unlocked track by pushing later clips right (used by freeze frame). */
+export function rippleInsertGap(p: Project, at: number, length: number) {
+  for (const c of p.clips) if (!findTrack(p, c.trackId)?.locked && c.start >= at - EPS) c.start += length;
+  sortClips(p);
 }
 
 export const EFFECT_MEDIA = '__effect';

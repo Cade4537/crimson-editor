@@ -3,11 +3,11 @@ import { bridge } from './lib/bridge';
 import type { ProbeInfo } from './lib/bridge';
 import { getState } from './store';
 import {
-  addBlurBox, closeGaps, deleteClips, findClip, findMedia, linkClips, moveClips, newProject, pasteClips, placeMedia,
+  addBlurBox, makeClip, closeGaps, deleteClips, rippleInsertGap, videoLayersAt, findClip, findMedia, linkClips, moveClips, newProject, pasteClips, placeMedia,
   projectDuration, rippleRemoveRanges, splitAt, tracksOfKind, uid, unlinkClips, withLinked,
 } from './model/ops';
 import type { MediaItem, Project } from './model/types';
-import { clipEnd } from './model/types';
+import { clipEnd, srcAt, timeAtSrc } from './model/types';
 import { engine } from './lib/playback';
 import { clamp, snapToFrame } from './lib/format';
 
@@ -307,6 +307,100 @@ export function shuttle(dir: 'j' | 'k' | 'l') {
   else engine.play(cur <= -1 ? Math.max(cur * 2, -8) : -1);
 }
 
+/** Add a file made by the app (freeze frame, reversed clip) to the project. */
+function addDerived(info: ProbeInfo): MediaItem {
+  const s = getState();
+  const existing = s.project.media.find((m) => m.path === info.path);
+  if (existing) return existing;
+  const m: MediaItem = { ...info, id: uid('med') };
+  s.edit((p) => {
+    p.media.push(m);
+  });
+  analyze(info);
+  return m;
+}
+
+const errText = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
+/** The selected video clip, or the top visible video clip under the playhead. */
+function targetVideoClip() {
+  const s = getState();
+  const sel = s.selection.map((id) => s.project.clips.find((c) => c.id === id)).find((c) => c && !c.effect && s.project.tracks.find((t) => t.id === c.trackId)?.kind === 'video');
+  if (sel) return sel;
+  return videoLayersAt(s.project, s.playhead).filter((c) => !c.effect).pop();
+}
+
+/** Hold the current frame for 2 seconds: splits the clip and pushes everything after it. */
+export async function freezeFrame(length = 2) {
+  const s = getState();
+  const c = targetVideoClip();
+  const m = c && findMedia(s.project, c.mediaId);
+  if (!c || !m || m.kind !== 'video' || s.playhead < c.start || s.playhead >= clipEnd(c)) {
+    s.toast('Put the playhead over a video clip to freeze a frame');
+    return;
+  }
+  const t = snapToFrame(s.playhead, s.project.fps);
+  try {
+    const info = await bridge().derive({ kind: 'freeze', path: m.path, at: Math.max(0, srcAt(c, t)) });
+    const still = addDerived(info);
+    let id = '';
+    getState().edit((p) => {
+      splitAt(p, t, [c.id]);
+      rippleInsertGap(p, t, length);
+      const clip = p.clips.find((x) => x.id === c.id)!;
+      const placed = makeClip(findMedia(p, still.id)!, clip.trackId, t, {
+        out: length, frame: clip.frame, scale: clip.scale, x: clip.x, y: clip.y, rotation: clip.rotation, mirror: clip.mirror, blurAmount: clip.blurAmount,
+      });
+      id = placed.id;
+      p.clips.push(placed); // the gap was just opened, so nothing is covered
+    });
+    getState().set('selection', [id]);
+  } catch (e) {
+    getState().toast(`Freeze frame failed: ${errText(e)}`, 'error');
+  }
+}
+
+/** Play the selected clip backwards (makes a reversed copy of its footage). Again to undo. */
+export async function reverseClip() {
+  const s = getState();
+  const c = targetVideoClip();
+  if (!c) {
+    s.toast('Select a video clip to reverse');
+    return;
+  }
+  const group = s.project.clips.filter((x) => x.id === c.id || (c.linkId && x.linkId === c.linkId));
+  if (c.reversedFrom) {
+    s.edit((p) => {
+      for (const g of p.clips.filter((x) => group.some((y) => y.id === x.id))) {
+        if (!g.reversedFrom) continue;
+        Object.assign(g, { mediaId: g.reversedFrom.mediaId, in: g.reversedFrom.in, out: g.reversedFrom.out });
+        delete g.reversedFrom;
+      }
+    });
+    return;
+  }
+  const m = findMedia(s.project, c.mediaId);
+  if (!m || m.kind !== 'video') return;
+  s.toast('Reversing clip…');
+  try {
+    const info = await bridge().derive({ kind: 'reverse', path: m.path, start: c.in, duration: c.out - c.in, fps: m.fps });
+    const rev = addDerived(info);
+    getState().edit((p) => {
+      for (const g of p.clips.filter((x) => group.some((y) => y.id === x.id))) {
+        const len = g.out - g.in;
+        g.reversedFrom = { mediaId: g.mediaId, in: g.in, out: g.out };
+        g.mediaId = rev.id;
+        g.in = 0;
+        g.out = Math.min(len, rev.duration || len);
+        delete g.keyframes; // keyframes were on the forward footage
+      }
+    });
+    getState().toast('Clip reversed', 'success');
+  } catch (e) {
+    getState().toast(`Reverse failed: ${errText(e)}`, 'error');
+  }
+}
+
 export function addBlurBoxAtPlayhead() {
   const s = getState();
   let id = '';
@@ -345,11 +439,13 @@ export async function findDeadSpace(o: DeadSpaceOptions): Promise<[number, numbe
   for (const c of clips) {
     const m = findMedia(p, c.mediaId);
     if (!m || !m.hasAudio || m.missing) continue;
-    const quiet = await bridge().detectSilence({ path: m.path, start: c.in, duration: c.out - c.in, noiseDb: o.noiseDb, minSilence: o.minSilence });
+    if (c.ramp && c.ramp.length >= 2) continue; // ramped clips are silent
+    const lo = Math.min(c.in, c.out);
+    const quiet = await bridge().detectSilence({ path: m.path, start: lo, duration: Math.abs(c.out - c.in), noiseDb: o.noiseDb, minSilence: o.minSilence });
     for (const [qs, qe] of quiet) {
       // convert source time to timeline time and keep padding around the sound
-      const s0 = c.start + (qs - c.in) + o.padding;
-      const e0 = c.start + (qe - c.in) - o.padding;
+      const s0 = timeAtSrc(c, qs) + o.padding;
+      const e0 = timeAtSrc(c, qe) - o.padding;
       const s1 = Math.max(s0, c.start);
       const e1 = Math.min(e0, clipEnd(c));
       if (e1 - s1 >= 1 / p.fps) ranges.push([snapToFrame(s1, p.fps), snapToFrame(e1, p.fps)]);

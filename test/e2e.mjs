@@ -203,6 +203,56 @@ await page.evaluate(() => window.__crimson.getState().setPlayhead(1.25));
 await page.waitForTimeout(600);
 await shot('07-blurbox');
 
+step('speed, freeze frame, reverse and transitions');
+const v1Clip = async (i) => page.evaluate((i) => {
+  const p = window.__crimson.getState().project;
+  const v1 = p.tracks.filter((t) => t.kind === 'video').slice(-1)[0];
+  return p.clips.filter((c) => c.trackId === v1.id).sort((a, b) => a.start - b.start)[i];
+}, i);
+let first = await v1Clip(0);
+await page.evaluate((id) => window.__crimson.getState().select([id]), first.id);
+await page.getByRole('button', { name: '2×', exact: true }).click();
+let sped = await v1Clip(0);
+console.log('  first piece length at 2x', ((sped.out - sped.in) / sped.speed).toFixed(3), 'from', (first.out - first.in).toFixed(3));
+if (sped.speed !== 2) throw new Error('speed not set');
+await page.getByRole('button', { name: 'Hero', exact: true }).click();
+if (!(await v1Clip(0)).ramp) throw new Error('ramp not set');
+await shot('09-speed-ramp');
+await page.getByRole('button', { name: 'None', exact: true }).click();
+await page.getByRole('button', { name: '1×', exact: true }).click();
+// freeze frame at 1s
+await page.evaluate(() => window.__crimson.getState().setPlayhead(1));
+const countBefore = await page.evaluate(() => window.__crimson.getState().project.clips.length);
+await page.keyboard.press('Shift+F');
+await page.waitForFunction((n) => window.__crimson.getState().project.clips.length > n, countBefore, { timeout: 20000 });
+const frozen = await page.evaluate(() => {
+  const p = window.__crimson.getState().project;
+  const still = p.media.find((m) => m.name.includes('freeze frame'));
+  const c = p.clips.find((x) => x.mediaId === still?.id);
+  return c && { start: c.start, len: c.out - c.in };
+});
+console.log('  freeze frame clip', JSON.stringify(frozen));
+if (!frozen || Math.abs(frozen.start - 1) > 0.05) throw new Error('freeze frame missing');
+await page.keyboard.press('Control+z');
+// reverse the first piece
+first = await v1Clip(0);
+await page.evaluate((id) => window.__crimson.getState().select([id]), first.id);
+await page.keyboard.press('Control+r');
+await page.waitForFunction((id) => window.__crimson.getState().project.clips.find((c) => c.id === id)?.reversedFrom, first.id, { timeout: 30000 });
+console.log('  reversed first piece');
+await page.keyboard.press('Control+z');
+// transition on the second piece, then on every cut
+const second = await v1Clip(1);
+await page.evaluate((id) => window.__crimson.getState().select([id]), second.id);
+await page.getByRole('button', { name: 'Push left', exact: true }).click();
+await page.getByRole('button', { name: 'Use on every cut on this track' }).click();
+const trs = await page.evaluate(() => window.__crimson.getState().project.clips.filter((c) => c.transition).length);
+console.log('  transitions', trs);
+if (trs < 2) throw new Error('transitions missing');
+await page.evaluate((t) => window.__crimson.getState().setPlayhead(t), second.start + 0.1);
+await page.waitForTimeout(900);
+await shot('10-transition');
+
 step('export');
 const out = path.join(os.tmpdir(), `crimson-e2e-${Date.now()}.mp4`);
 const result = await page.evaluate(async (outFile) => {

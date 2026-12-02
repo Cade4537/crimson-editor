@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore, getState } from '../store';
 import type { Clip, MediaItem, Project, Track } from '../model/types';
-import { clipEnd, clipDuration } from '../model/types';
+import { clipEnd, clipDuration, speedAt, srcAt } from '../model/types';
 import {
   addTrack, findClip, findMedia, moveClips, placeMedia, projectDuration, removeTrack, rippleTrim as rippleTrimOp, snap, snapPoints, splitAt, trimClip, withLinked,
 } from '../model/ops';
@@ -11,6 +11,7 @@ import { importPaths, splitAtPlayhead, deleteSelection, closeGapsOnSelectedTrack
 import { MEDIA_DRAG_TYPE } from './MediaBin';
 import { projectPages } from '../lib/captions';
 import { keyframeTimes } from '../model/anim';
+import { projectTransitions, transitionLabel } from '../lib/transitions';
 
 const CAP_LANE_H = 27;
 
@@ -64,7 +65,7 @@ const ClipView = memo(function ClipView({ clip, media, kind, zoom, scrollX, view
     const g = c.getContext('2d')!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, drawW, h);
-    const srcAt = (px: number) => clip.in + (x0 + px) / zoom; // source time at a canvas x
+    const srcAtPx = (px: number) => srcAt(clip, clip.start + (x0 + px) / zoom); // source time at a canvas x
 
     if (kind === 'video' && media.kind === 'video' && media.filmstrip) {
       const fs = media.filmstrip;
@@ -76,7 +77,7 @@ const ClipView = memo(function ClipView({ clip, media, kind, zoom, scrollX, view
         const first = Math.floor(x0 / tileW);
         for (let i = first; i * tileW < x0 + drawW; i++) {
           const px = i * tileW - x0;
-          const t = clip.in + (i * tileW + tileW / 2) / zoom;
+          const t = srcAt(clip, clip.start + (i * tileW + tileW / 2) / zoom);
           const f = clamp(Math.floor(t / fs.interval), 0, fs.count - 1);
           g.drawImage(img, f * fs.frameWidth, 0, fs.frameWidth, fs.frameHeight, px, 0, tileW, tileH);
         }
@@ -102,8 +103,8 @@ const ClipView = memo(function ClipView({ clip, media, kind, zoom, scrollX, view
         const quiet: boolean[] = new Array(drawW);
         g.fillStyle = '#4fd1c5';
         for (let x = 0; x < drawW; x++) {
-          const a = Math.floor(srcAt(x) * pk.rate);
-          const b = Math.max(a + 1, Math.floor(srcAt(x + 1) * pk.rate));
+          const a = Math.floor(srcAtPx(x) * pk.rate);
+          const b = Math.max(a + 1, Math.floor(srcAtPx(x + 1) * pk.rate));
           let m = 0;
           for (let i = Math.max(0, a); i < Math.min(b, pk.data.length); i++) if (pk.data[i] > m) m = pk.data[i];
           quiet[x] = m < QUIET_LEVEL;
@@ -134,6 +135,21 @@ const ClipView = memo(function ClipView({ clip, media, kind, zoom, scrollX, view
         g.fillStyle = 'rgba(0,0,0,0.3)';
         g.fillRect(0, 0, drawW, h);
       }
+    }
+
+    // Speed ramp curve (log scale, middle line = normal speed)
+    if (clip.ramp && clip.ramp.length >= 2) {
+      g.strokeStyle = '#ffd34d';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      for (let x = 0; x <= drawW; x += 2) {
+        const v = speedAt(clip, clip.start + (x0 + x) / zoom);
+        const y = h / 2 - (Math.log2(v) / 3) * (h / 2 - 3);
+        if (x) g.lineTo(x, y);
+        else g.moveTo(x, y);
+      }
+      g.stroke();
+      g.lineWidth = 1;
     }
 
     // Fade ramps
@@ -173,6 +189,9 @@ const ClipView = memo(function ClipView({ clip, media, kind, zoom, scrollX, view
     if (clip.mirror) badges.push('Mirror');
     if (clip.rotation) badges.push(`${clip.rotation}°`);
   } else if (Math.abs(clip.volume - 1) > 0.01) badges.push(clip.volume === 0 ? 'Muted' : `${(20 * Math.log10(clip.volume)).toFixed(1)} dB`);
+  if (clip.ramp && clip.ramp.length >= 2) badges.push('Ramp');
+  else if (clip.speed && Math.abs(clip.speed - 1) > 1e-3) badges.push(`${Math.round(clip.speed * 100) / 100}×`);
+  if (clip.reversedFrom) badges.push('Reversed');
   if (clip.linkId) badges.push('🔗');
 
   return (
@@ -603,6 +622,10 @@ export default function Timeline() {
                 onDragOver={(e) => onDragOver(e, t)}
                 onDragLeave={() => setDropTrack(null)}
                 onDrop={(e) => onDrop(e, t)}>
+                {projectTransitions(project).filter((w) => w.b.trackId === t.id).map((w) => (
+                  <div key={`tr-${w.b.id}`} className="tl-tr" style={{ left: px(w.t0), width: Math.max(10, w.d * zoom) }} title={`${transitionLabel(w.type)} ${w.d.toFixed(2)}s`}
+                    onPointerDown={(e) => { e.stopPropagation(); getState().select([w.b.id]); }}>⧓</div>
+                ))}
                 {project.clips.filter((c) => c.trackId === t.id).map((c) => (
                   <ClipView key={c.id} clip={c} media={findMedia(project, c.mediaId)} kind={t.kind} zoom={zoom} scrollX={scrollX}
                     viewW={viewW} height={t.height} selected={selected.has(c.id)} onPointerDown={onClipDown} />

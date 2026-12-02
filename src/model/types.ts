@@ -104,6 +104,14 @@ export interface Clip {
   blurAmount: number;
   label?: string;
   keyframes?: Partial<Record<AnimProp, Keyframe[]>>;
+  /** Playback speed (1 = normal). Ignored when ramp is set. */
+  speed?: number;
+  /** Speed ramp: speed values at positions u (0 = clip start, 1 = clip end). */
+  ramp?: SpeedPoint[];
+  /** Set on reversed clips: what to go back to when reversing again. */
+  reversedFrom?: { mediaId: string; in: number; out: number };
+  /** Transition into this clip from the clip that ends where this one starts. */
+  transition?: Transition;
   /** Set on blur boxes: these clips have no media and hide what is below them. */
   effect?: BlurEffect;
 }
@@ -170,5 +178,103 @@ export interface Project {
   captions?: Captions;
 }
 
-export const clipDuration = (c: Clip) => c.out - c.in;
-export const clipEnd = (c: Clip) => c.start + (c.out - c.in);
+export interface SpeedPoint {
+  u: number;
+  v: number;
+}
+
+export interface Transition {
+  /** One of TRANSITIONS in src/lib/transitions.ts (also FFmpeg xfade names). */
+  type: string;
+  duration: number;
+}
+
+// ---------- speed ----------
+// A clip's speed curve v(u) runs over u = 0..1 of its timeline length. Its timeline length is
+// source length / average speed, and the source time at u is in + length * (area under v up
+// to u). Outside 0..1 the end speeds continue, which lets edges be dragged out.
+
+const hasRamp = (c: Pick<Clip, 'ramp'>) => !!c.ramp && c.ramp.length >= 2;
+
+function rampValue(r: SpeedPoint[], u: number): number {
+  if (u <= r[0].u) return r[0].v;
+  for (let i = 0; i < r.length - 1; i++) {
+    const a = r[i];
+    const b = r[i + 1];
+    if (u <= b.u) return a.v + ((b.v - a.v) * (u - a.u)) / Math.max(1e-9, b.u - a.u);
+  }
+  return r[r.length - 1].v;
+}
+
+/** Area under the speed curve from 0 to u (extends with the end speeds). */
+function rampArea(r: SpeedPoint[], u: number): number {
+  if (u <= 0) return u * r[0].v;
+  let area = 0;
+  let prevU = 0;
+  let prevV = rampValue(r, 0);
+  for (const p of r) {
+    if (p.u <= 0) continue;
+    const upto = Math.min(p.u, u);
+    const v = rampValue(r, upto);
+    area += ((prevV + v) / 2) * (upto - prevU);
+    prevU = upto;
+    prevV = v;
+    if (upto >= u) return area;
+  }
+  return area + (u - prevU) * r[r.length - 1].v;
+}
+
+export function avgSpeed(c: Pick<Clip, 'ramp' | 'speed'>): number {
+  return hasRamp(c) ? Math.max(0.01, rampArea(c.ramp!, 1)) : Math.max(0.01, c.speed ?? 1);
+}
+
+export const clipDuration = (c: Clip) => (c.out - c.in) / avgSpeed(c);
+export const clipEnd = (c: Clip) => c.start + clipDuration(c);
+
+/** Source time shown at a timeline time. */
+export function srcAt(c: Clip, t: number): number {
+  if (!hasRamp(c)) return c.in + (t - c.start) * (c.speed ?? 1);
+  const D = clipDuration(c);
+  return c.in + D * rampArea(c.ramp!, (t - c.start) / D);
+}
+
+/** Timeline time where a source time is shown. */
+export function timeAtSrc(c: Clip, s: number): number {
+  if (!hasRamp(c)) return c.start + (s - c.in) / (c.speed ?? 1);
+  let lo = c.start - clipDuration(c) * 4;
+  let hi = c.start + clipDuration(c) * 5;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (srcAt(c, mid) < s) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+/** Speed at a timeline time. */
+export function speedAt(c: Clip, t: number): number {
+  if (!hasRamp(c)) return c.speed ?? 1;
+  return rampValue(c.ramp!, (t - c.start) / clipDuration(c));
+}
+
+/** The part of a speed curve between u0 and u1, stretched back to 0..1. */
+function subRamp(r: SpeedPoint[], u0: number, u1: number): SpeedPoint[] {
+  const us = [u0, ...r.map((p) => p.u).filter((u) => u > u0 && u < u1), u1];
+  return us.map((u) => ({ u: (u - u0) / (u1 - u0), v: rampValue(r, u) }));
+}
+
+/**
+ * Change a clip so it covers timeline times t0..t1 of the footage it shows now (either end may
+ * reach beyond the clip). Exact for speed ramps too; used by every cut and trim.
+ */
+export function reshape(c: Clip, t0: number, t1: number) {
+  const newIn = srcAt(c, t0);
+  const newOut = srcAt(c, t1);
+  if (hasRamp(c)) {
+    const D = clipDuration(c);
+    c.ramp = subRamp(c.ramp!, (t0 - c.start) / D, (t1 - c.start) / D);
+  }
+  c.in = newIn;
+  c.out = newOut;
+  c.start = t0;
+}

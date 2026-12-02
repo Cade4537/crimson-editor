@@ -1,12 +1,14 @@
 // Preview playback: keeps a small pool of <video>/<audio> elements in step with the timeline
 // clock and draws the visible layers onto the preview canvas every frame.
 import type { Clip, MediaItem, Project } from '../model/types';
-import { clipEnd } from '../model/types';
+import { clipEnd, speedAt, srcAt } from '../model/types';
 import { audibleTracks, findMedia, projectDuration, videoLayersAt } from '../model/ops';
 import { cachedImage, mediaUrl } from './media';
 import { clipAlpha, drawClip, drawEffect } from './compose';
 import { resolveClip, valueAt } from '../model/anim';
 import { drawCaption, pageAt, projectPages } from './captions';
+import { drawTransition, projectTransitions } from './transitions';
+import type { TransitionWindow } from './transitions';
 import { getState, useStore } from '../store';
 
 /** Upcoming clips this many seconds ahead get their player made and parked on their first frame. */
@@ -32,8 +34,9 @@ interface AudioSlot {
   gain: GainNode | null;
 }
 
-function sourceTime(c: Clip, t: number) {
-  return c.in + (t - c.start);
+function sourceTime(c: Clip, t: number, m?: MediaItem) {
+  const s = Math.max(0, srcAt(c, t));
+  return m && m.duration ? Math.min(s, Math.max(0, m.duration - 0.04)) : s; // hold the last frame past the end
 }
 
 class PlaybackEngine {
@@ -142,12 +145,20 @@ class PlaybackEngine {
     const wantAudio = new Set<string>();
     const hiddenTracks = new Set(p.tracks.filter((tr) => tr.hidden).map((tr) => tr.id));
 
+    // Clips in a transition show a little before they start / after they end.
+    const extStart = new Map<string, number>();
+    const extEnd = new Map<string, number>();
+    for (const w of projectTransitions(p)) {
+      extStart.set(w.b.id, w.t0);
+      extEnd.set(w.a.id, w.t1);
+    }
     const ahead = new Map<string, number>();
     for (const c of p.clips) {
-      const end = clipEnd(c);
-      const near = c.start < t + PRELOAD_AHEAD && end > t - 0.05;
+      const end = extEnd.get(c.id) ?? clipEnd(c);
+      const begin = extStart.get(c.id) ?? c.start;
+      const near = begin < t + PRELOAD_AHEAD && end > t - 0.05;
       if (!near) continue;
-      if (c.start > t) {
+      if (begin > t) {
         const n = (ahead.get(c.trackId) ?? 0) + 1;
         ahead.set(c.trackId, n);
         if (n > MAX_AHEAD_PER_TRACK) continue;
@@ -156,11 +167,11 @@ class PlaybackEngine {
       if (!m || m.missing) continue;
       const track = p.tracks.find((tr) => tr.id === c.trackId);
       if (!track) continue;
-      const active = c.start <= t && end > t;
+      const active = begin <= t && end > t;
       if (track.kind === 'video' && m.kind === 'video' && !hiddenTracks.has(track.id)) {
         wantVideo.add(c.id);
         this.syncVideo(c, m, t, active, realtime, rate);
-      } else if (track.kind === 'audio' && m.hasAudio && audible.has(track.id)) {
+      } else if (track.kind === 'audio' && m.hasAudio && audible.has(track.id) && !(c.ramp && c.ramp.length >= 2)) {
         wantAudio.add(c.id);
         this.syncAudio(c, m, t, active, realtime && Math.abs(rate) <= 4);
       }
@@ -184,19 +195,19 @@ class PlaybackEngine {
       el.addEventListener('loadeddata', () => (this.needsDraw = true));
       slot = { el, path: src };
       this.videos.set(c.id, slot);
-      el.currentTime = active ? sourceTime(c, t) : c.in;
+      el.currentTime = active ? sourceTime(c, t, m) : c.in;
     }
     const el = slot.el;
-    const want = active ? sourceTime(c, t) : c.in;
+    const want = active ? sourceTime(c, t, m) : c.in;
     const frame = 1 / (m.fps || 30);
     if (active && realtime) {
-      el.playbackRate = Math.min(4, Math.max(0.25, rate));
+      el.playbackRate = Math.min(16, Math.max(0.0625, rate * speedAt(c, t)));
       if (el.paused) {
         // A parked clip is already on its first frame: only seek if it is really somewhere else,
         // otherwise starting it would throw away the decoded frame and flash.
         if (Math.abs(el.currentTime - want) > DRIFT) el.currentTime = want;
         el.play().catch(() => {});
-      } else if (Math.abs(el.currentTime - want) > DRIFT * Math.max(1, rate)) {
+      } else if (Math.abs(el.currentTime - want) > DRIFT * Math.max(1, rate * speedAt(c, t))) {
         el.currentTime = want;
       }
     } else {
@@ -234,7 +245,7 @@ class PlaybackEngine {
     else el.volume = Math.min(1, level);
     const want = active ? sourceTime(c, t) : c.in;
     if (active && realtime) {
-      el.playbackRate = Math.min(4, Math.max(0.25, this.rate));
+      el.playbackRate = Math.min(16, Math.max(0.0625, this.rate * (c.speed ?? 1)));
       if (el.paused) {
         if (Math.abs(el.currentTime - want) > DRIFT) el.currentTime = want;
         el.play().catch(() => {});
@@ -262,13 +273,50 @@ class PlaybackEngine {
     this.audios.delete(id);
   }
 
+  private offscreens: HTMLCanvasElement[] = [];
+  private offscreen(i: number, w: number, h: number) {
+    const c = (this.offscreens[i] = this.offscreens[i] ?? document.createElement('canvas'));
+    if (c.width !== w || c.height !== h) {
+      c.width = w;
+      c.height = h;
+    } else c.getContext('2d')!.clearRect(0, 0, w, h);
+    return c;
+  }
+
+  /** Draw one media clip at time t (also past its edges, for transitions). */
+  private drawLayer(ctx: CanvasRenderingContext2D, p: Project, c0: Clip, t: number, k: number) {
+    const c = resolveClip(c0, t);
+    const m = findMedia(p, c.mediaId);
+    if (!m || m.missing) return;
+    const tt = Math.min(Math.max(t, c.start), clipEnd(c) - 1e-3); // fades use the clip's own range
+    if (m.kind === 'image') {
+      const img = cachedImage(m.path, () => (this.needsDraw = true));
+      if (img.complete && img.naturalWidth) drawClip(ctx, img, img.naturalWidth, img.naturalHeight, c, tt, p.width, p.height, k);
+    } else if (m.kind === 'video') {
+      const slot = this.videos.get(c0.id);
+      if (slot && slot.el.readyState >= 2 && !slot.el.seeking) drawClip(ctx, slot.el, slot.el.videoWidth, slot.el.videoHeight, c, tt, p.width, p.height, k);
+      else this.needsDraw = true; // try again next frame
+    }
+  }
+
   private draw(p: Project, t: number, k: number) {
     const canvas = this.canvas;
     const ctx = this.ctx;
     if (!canvas || !ctx) return;
     const w = Math.round(p.width * k);
     const h = Math.round(p.height * k);
-    const layers = videoLayersAt(p, t);
+    // what to draw, bottom track first: a clip, or a transition between two clips
+    const windows = projectTransitions(p);
+    const items: ({ c: Clip } | { w: TransitionWindow })[] = [];
+    for (const tr of p.tracks.filter((x) => x.kind === 'video' && !x.hidden).reverse()) {
+      const w = windows.find((x) => x.b.trackId === tr.id && t >= x.t0 && t < x.t1);
+      if (w) items.push({ w });
+      else {
+        const c = videoLayersAt(p, t).find((x) => x.trackId === tr.id);
+        if (c) items.push({ c });
+      }
+    }
+    const layers = items.flatMap((i) => ('c' in i ? [i.c] : [i.w.a, i.w.b]));
     const notReady = layers.some((c) => {
       const m = findMedia(p, c.mediaId);
       if (!m || m.missing || m.kind !== 'video') return false;
@@ -294,22 +342,23 @@ class PlaybackEngine {
     ctx.globalAlpha = 1;
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, w, h);
-    for (const c0 of layers) {
+    for (const item of items) {
+      if ('w' in item) {
+        // draw both clips on their own canvases, then combine them
+        const { a, b, type, d, t0 } = item.w;
+        const A = this.offscreen(0, w, h);
+        const B = this.offscreen(1, w, h);
+        this.drawLayer(A.getContext('2d')!, p, a, t, k);
+        this.drawLayer(B.getContext('2d')!, p, b, t, k);
+        drawTransition(ctx, A, B, type, Math.min(1, Math.max(0, (t - t0) / d)), w, h);
+        continue;
+      }
+      const c0 = item.c;
       if (c0.effect) {
         drawEffect(ctx, resolveClip(c0, t), p.width, p.height, k);
         continue;
       }
-      const c = resolveClip(c0, t);
-      const m = findMedia(p, c.mediaId);
-      if (!m || m.missing) continue;
-      if (m.kind === 'image') {
-        const img = cachedImage(m.path, () => (this.needsDraw = true));
-        if (img.complete && img.naturalWidth) drawClip(ctx, img, img.naturalWidth, img.naturalHeight, c, t, p.width, p.height, k);
-      } else if (m.kind === 'video') {
-        const slot = this.videos.get(c0.id);
-        if (slot && slot.el.readyState >= 2 && !slot.el.seeking) drawClip(ctx, slot.el, slot.el.videoWidth, slot.el.videoHeight, c, t, p.width, p.height, k);
-        else this.needsDraw = true; // try again next frame
-      }
+      this.drawLayer(ctx, p, c0, t, k);
     }
     if (p.captions?.enabled) {
       const page = pageAt(projectPages(p), t);
