@@ -57,7 +57,7 @@ Layout:
 
 ## Credits
 
-Subtitles use [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT) and OpenAI's Whisper models (MIT). Captions and text use the Montserrat, Bebas Neue and Inter fonts (SIL Open Font License, see `assets/fonts/OFL-*.txt`).
+Subtitles use [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT) and OpenAI's Whisper models (MIT). Captions and text use Montserrat, Bebas Neue and Inter (SIL Open Font License, see `assets/fonts/OFL-*.txt`), bundled as renamed copies (Crimson Montserrat, Crimson Bebas, Crimson Inter) so FFmpeg always picks the bundled file.
 
 ## License
 

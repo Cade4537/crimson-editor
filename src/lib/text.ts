@@ -3,10 +3,11 @@
 import type { Clip, TextAnim, TextSpec } from '../model/types';
 import { clipDuration } from '../model/types';
 
+/** id is what projects store; family is the renamed font file the preview and export load. */
 export const FONTS = [
-  { id: 'Montserrat', label: 'Montserrat (bold)', weight: 800, lineHeight: 1.219 },
-  { id: 'Bebas Neue', label: 'Bebas Neue (titles)', weight: 400, lineHeight: 1.2 },
-  { id: 'Inter', label: 'Inter (clean)', weight: 700, lineHeight: 1.21 },
+  { id: 'Montserrat', family: 'Crimson Montserrat', label: 'Montserrat (bold)', lineHeight: 1.219 },
+  { id: 'Bebas Neue', family: 'Crimson Bebas', label: 'Bebas Neue (titles)', lineHeight: 1.2 },
+  { id: 'Inter', family: 'Crimson Inter', label: 'Inter (clean)', lineHeight: 1.21 },
 ];
 export const fontInfo = (id: string) => FONTS.find((f) => f.id === id) ?? FONTS[0];
 
@@ -99,7 +100,7 @@ export function drawText(ctx: CanvasRenderingContext2D, c: Clip, t: number, W: n
   if (c.rotation) ctx.rotate((c.rotation * Math.PI) / 180);
   const s = (c.scale || 1) * a.scale;
   ctx.scale(s, s);
-  ctx.font = `${f.weight} ${fontPx}px '${f.id}', 'Segoe UI', sans-serif`;
+  ctx.font = `${fontPx}px '${f.family}', 'Segoe UI', sans-serif`;
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   ctx.textAlign = spec.align;

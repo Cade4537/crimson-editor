@@ -6,7 +6,9 @@
  * libass sizes a font by its own line metrics, so an ASS font size is this many times the
  * em size the preview canvas uses. Measured with the bundled fonts (test/ass-fonts.test.ts).
  */
-const ASS_EM = { Montserrat: 1.562, 'Bebas Neue': 1.3, Inter: 1.21 };
+const ASS_EM = { Montserrat: 1.556, 'Bebas Neue': 1.296, Inter: 1.427 };
+const { FONT_META } = require('./fontcal');
+const familyOf = (id) => (FONT_META[id] || FONT_META.Montserrat).family;
 const FONT_NAME = 'Montserrat';
 /** Caption line spacing in em, same as the preview (src/lib/captions.ts drawCaption). */
 const CAPTION_LINE = 1.18;
@@ -34,7 +36,7 @@ const clean = (w) => w.replace(/\\/g, '/').replace(/[{}]/g, (c) => (c === '{' ? 
  * pages: [{ start, end, words: [{ s, e, w }], breaks: [index] }] in timeline seconds.
  * window: [start, end) of the part being rendered; times are written relative to its start.
  */
-function buildAss(pages, style, W, H, window) {
+function buildAss(pages, style, W, H, window, factors = ASS_EM) {
   const fontPx = style.size * H;
   const outline = style.box ? Math.max(2, fontPx * 0.25) : style.outlineWidth * fontPx;
   const head = [
@@ -47,7 +49,7 @@ function buildAss(pages, style, W, H, window) {
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Cap,${FONT_NAME},${(fontPx * ASS_EM[FONT_NAME]).toFixed(1)},${assColor(style.color)},${assColor(style.color)},${assColor(style.box ? style.boxColor : style.outline)},${assColor(style.boxColor)},0,0,0,0,100,100,0,0,${style.box ? 3 : 1},${outline.toFixed(1)},0,5,0,0,0,1`,
+    `Style: Cap,${familyOf(FONT_NAME)},${(fontPx * factors[FONT_NAME]).toFixed(1)},${assColor(style.color)},${assColor(style.color)},${assColor(style.box ? style.boxColor : style.outline)},${assColor(style.boxColor)},0,0,0,0,100,100,0,0,${style.box ? 3 : 1},${outline.toFixed(1)},0,5,0,0,0,1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -159,7 +161,7 @@ function kfValue(c, prop, src) {
 }
 
 /** ASS file for one text clip, for the part of it inside window [w0, w1). */
-function buildTextAss(c, W, H, window) {
+function buildTextAss(c, W, H, window, factors = ASS_EM) {
   const spec = c.text;
   const f = FONTS[spec.font] || FONTS.Montserrat;
   const fontPx = spec.size * H;
@@ -170,7 +172,7 @@ function buildTextAss(c, W, H, window) {
     '[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${W}`, `PlayResY: ${H}`, 'WrapStyle: 2', 'ScaledBorderAndShadow: yes', '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: T,${spec.font},${(fontPx * (ASS_EM[spec.font] || 1.3)).toFixed(1)},${assColor(spec.color)},${assColor(spec.color)},${assColor(spec.box ? spec.boxColor : spec.outline)},${assColor(spec.boxColor)},0,0,0,0,100,100,0,0,${spec.box ? 3 : 1},${outline.toFixed(1)},0,5,0,0,0,1`,
+    `Style: T,${familyOf(spec.font)},${(fontPx * (factors[spec.font] || factors.Montserrat)).toFixed(1)},${assColor(spec.color)},${assColor(spec.color)},${assColor(spec.box ? spec.boxColor : spec.outline)},${assColor(spec.boxColor)},0,0,0,0,100,100,0,0,${spec.box ? 3 : 1},${outline.toFixed(1)},0,5,0,0,0,1`,
     '', '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ];
   const [w0, w1] = window;

@@ -30,6 +30,8 @@ Each plan section has a weight for how much work it is. Its share of the total c
 ## Release log
 
 ### v0.7.0 (80%)
+Fixes: the speech engine is now built for any CPU from roughly the last 10 years (AVX2) instead of the build machine's exact CPU, which could crash subtitles on some PCs in v0.3.0 to v0.5.0. Exported text and captions are measured against the bundled FFmpeg at export time, so they match the preview size on every FFmpeg build, and the bundled fonts carry unique names so FFmpeg can't pick a different font. v0.6.0 was never published because of these test failures; its features ship in this release.
+
 Beat detection: select a music clip and press Detect beats; beats show as ticks on the clip, and clips, cuts and the playhead snap to them (tested at 100, 120 and 140 BPM, and it says so when a track has no clear beat). Stabilize: Light, Medium or Strong on shaky clips (two pass vidstab with a slight auto zoom; Off restores the original); in testing it cut frame to frame shake by 57 percent. Removed tab in the media panel: every piece cut by dead space removal is listed with a thumbnail and can be dragged back onto the timeline or put back at the playhead. Color labels for clips. Exports run in the background: close the Export window and keep editing while a progress chip shows in the title bar.
 
 ### v0.6.0 (75%)

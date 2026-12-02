@@ -509,7 +509,7 @@ function videoChunkArgs(project, chunk, outFile, opts) {
     }
     if (clip.text) {
       // text is drawn by libass from an ASS file written next to the render (see electron/ass.js)
-      const ass = buildTextAss(clip, W, H, [chunk.start, chunk.end]);
+      const ass = buildTextAss(clip, W, H, [chunk.start, chunk.end], opts.fontFactors);
       if (ass) {
         const name = `text_${i}_${clip.id.replace(/[^\w-]/g, '')}.ass`;
         if (opts.extraFiles) opts.extraFiles.push({ name, content: ass });

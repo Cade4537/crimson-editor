@@ -39,14 +39,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/whisper
-          key: whisper-${{ env.WHISPER_TAG }}-base.en-linux
+          key: whisper-${{ env.WHISPER_TAG }}-base.en-linux-portable
       - name: Get whisper
         shell: bash
         run: |
           W="$RUNNER_TEMP/whisper"
           if [ ! -x "$W/whisper-cli" ]; then
             git clone -q --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp "$RUNNER_TEMP/src"
-            cmake -S "$RUNNER_TEMP/src" -B "$RUNNER_TEMP/src/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_SDL2=OFF > /dev/null
+            cmake -S "$RUNNER_TEMP/src" -B "$RUNNER_TEMP/src/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_SDL2=OFF -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON > /dev/null
             cmake --build "$RUNNER_TEMP/src/build" -j4 --target whisper-cli > /dev/null
             mkdir -p "$W/ud/models"
             cp "$RUNNER_TEMP/src/build/bin/whisper-cli" "$W/"
@@ -105,7 +105,9 @@ jobs:
             cp "$(dirname "$cli")"/*.exe "$(dirname "$cli")"/*.dll vendor/whisper/
           else
             git clone -q --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp "$RUNNER_TEMP/src"
-            cmake -S "$RUNNER_TEMP/src" -B "$RUNNER_TEMP/src/build" -DBUILD_SHARED_LIBS=OFF -DWHISPER_SDL2=OFF
+            # Built for any CPU from the last ~10 years (AVX2), not just the build machine's,
+            # so it can't crash with an illegal instruction on the user's PC.
+            cmake -S "$RUNNER_TEMP/src" -B "$RUNNER_TEMP/src/build" -DBUILD_SHARED_LIBS=OFF -DWHISPER_SDL2=OFF -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
             cmake --build "$RUNNER_TEMP/src/build" --config Release -j4 --target whisper-cli
             cp "$RUNNER_TEMP/src/build/bin/Release/whisper-cli.exe" vendor/whisper/
           fi

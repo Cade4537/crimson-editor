@@ -7,12 +7,12 @@ import { engine } from './lib/playback';
 import { projectPages } from './lib/captions';
 import { prepareExport } from './lib/exportPrep';
 import type { Project } from './model/types';
-import montserrat from '../assets/fonts/Montserrat-ExtraBold.ttf?url';
-import bebas from '../assets/fonts/BebasNeue-Regular.ttf?url';
-import inter from '../assets/fonts/Inter-Bold.ttf?url';
+import montserrat from '../assets/fonts/CrimsonMontserrat.ttf?url';
+import bebas from '../assets/fonts/CrimsonBebas.ttf?url';
+import inter from '../assets/fonts/CrimsonInter.ttf?url';
 
 // The caption and text fonts: the same files the exporter uses, so preview and export match.
-for (const [family, url, weight] of [['Montserrat', montserrat, '800'], ['Bebas Neue', bebas, '400'], ['Inter', inter, '700']]) {
+for (const [family, url, weight] of [['Crimson Montserrat', montserrat, '400'], ['Crimson Bebas', bebas, '400'], ['Crimson Inter', inter, '400']]) {
   new FontFace(family, `url(${url})`, { weight })
     .load()
     .then((f) => {

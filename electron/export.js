@@ -5,6 +5,7 @@ const path = require('path');
 const { ffmpeg } = require('./ffmpeg');
 const { planChunks, videoChunkArgs, audioChunkArgs } = require('./exportGraph');
 const { buildAss } = require('./ass');
+const { calibrateFonts } = require('./fontcal');
 
 const FONTS_DIR = path.join(__dirname, '..', 'assets', 'fonts');
 
@@ -60,6 +61,9 @@ async function runExport(job, onProgress) {
     const captions = job.captions && job.captions.pages && job.captions.pages.length ? job.captions : null;
     const hasText = project.clips.some((c) => c.text);
     if ((captions || hasText) && !job.audioOnly) {
+      const cal = await calibrateFonts();
+      opts.fontFactors = cal.factors;
+      if (cal.missing.length) onProgress({ fraction: 0, stage: 'render', message: `Font not found by FFmpeg: ${cal.missing.join(', ')} (using a fallback)` });
       // libass reads the caption font from this folder (copied out of the app package).
       fs.mkdirSync(path.join(tmp, 'fonts'));
       for (const f of fs.readdirSync(FONTS_DIR)) if (f.endsWith('.ttf')) fs.copyFileSync(path.join(FONTS_DIR, f), path.join(tmp, 'fonts', f));
@@ -82,7 +86,7 @@ async function runExport(job, onProgress) {
         opts.extraFiles = [];
         if (captions && captions.pages.some((p) => p.end > ch.start && p.start < ch.end)) {
           const name = `subs${i}.ass`;
-          fs.writeFileSync(path.join(tmp, name), buildAss(captions.pages, captions.style, project.width - (project.width % 2), project.height - (project.height % 2), [ch.start, ch.end]));
+          fs.writeFileSync(path.join(tmp, name), buildAss(captions.pages, captions.style, project.width - (project.width % 2), project.height - (project.height % 2), [ch.start, ch.end], opts.fontFactors));
           opts.subtitles = name;
         }
         const vargs = videoChunkArgs(project, ch, vf, opts);

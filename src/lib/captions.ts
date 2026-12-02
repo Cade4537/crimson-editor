@@ -146,7 +146,7 @@ export function pageAt(pages: CaptionPage[], t: number): CaptionPage | undefined
 
 export const displayWord = (w: string, style: CaptionStyle) => (style.uppercase ? w.toUpperCase() : w);
 
-export const CAPTION_FONT = 'Montserrat';
+export const CAPTION_FONT = 'Crimson Montserrat';
 
 /** Draw the caption for time t onto a preview canvas (scaled by k from project pixels). */
 export function drawCaption(ctx: CanvasRenderingContext2D, page: CaptionPage, style: CaptionStyle, t: number, W: number, H: number, k: number) {
@@ -154,7 +154,7 @@ export function drawCaption(ctx: CanvasRenderingContext2D, page: CaptionPage, st
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;
-  ctx.font = `800 ${fontPx}px ${CAPTION_FONT}, 'Segoe UI', sans-serif`;
+  ctx.font = `${fontPx}px '${CAPTION_FONT}', 'Segoe UI', sans-serif`;
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   const lines: TimedWord[][] = [];
