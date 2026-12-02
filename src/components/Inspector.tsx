@@ -4,6 +4,7 @@ import type { AnimProp, Clip, Ease, FrameMode, Project } from '../model/types';
 import { clipEnd } from '../model/types';
 import SpeedControls from './SpeedControls';
 import TransitionControls from './TransitionControls';
+import LookControls from './LookControls';
 import { ANIM_PROPS, isAnimated, keyframeAt, keyframeTimes, setEaseAt, setValueAt, toggleKeyframe, valueAt } from '../model/anim';
 import { clipDuration } from '../model/types';
 import { findMedia, findTrack, withLinked } from '../model/ops';
@@ -192,6 +193,7 @@ function ClipInspector({ clip, project }: { clip: Clip; project: Project }) {
       )}
 
       {isVideo && <TransitionControls clip={clip} project={project} />}
+      {isVideo && <LookControls clip={clip} />}
       {media && media.kind !== 'image' && <SpeedControls clip={clip} />}
       <div className="section">Fades</div>
       <div className="row">

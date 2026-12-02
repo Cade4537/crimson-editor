@@ -48,6 +48,15 @@ async function runExport(job, onProgress) {
     if (!chunks.length) throw new Error('Nothing to export in that range');
     const total = end - start;
     const opts = { ...job.opts };
+    // shape masks arrive as PNG images drawn by the editor
+    if (job.masks) {
+      for (const [clipId, dataUrl] of Object.entries(job.masks)) {
+        const file = `mask_${clipId.replace(/[^\w-]/g, '')}.png`;
+        fs.writeFileSync(path.join(tmp, file), Buffer.from(String(dataUrl).split(',')[1] || '', 'base64'));
+        const c = project.clips.find((x) => x.id === clipId);
+        if (c) c._maskFile = file;
+      }
+    }
     const captions = job.captions && job.captions.pages && job.captions.pages.length ? job.captions : null;
     if (captions && !job.audioOnly) {
       // libass reads the caption font from this folder (copied out of the app package).

@@ -32,6 +32,7 @@ export interface SubsProgress {
 export interface ExportJob {
   project: Project;
   captions?: { pages: CaptionPage[]; style: CaptionStyle };
+  masks?: Record<string, string>;
   outFile: string;
   range: [number, number];
   audioOnly: boolean;

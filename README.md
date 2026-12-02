@@ -52,7 +52,7 @@ Layout:
 
 ## Credits
 
-Subtitles use [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT) and OpenAI's Whisper models (MIT). Captions use the Montserrat font (SIL Open Font License, see `assets/fonts/OFL.txt`).
+Subtitles use [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT) and OpenAI's Whisper models (MIT). Captions and text use the Montserrat, Bebas Neue and Inter fonts (SIL Open Font License, see `assets/fonts/OFL-*.txt`).
 
 ## License
 

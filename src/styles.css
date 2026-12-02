@@ -261,3 +261,7 @@ label.color input[type='color'] { width: 28px; height: 22px; padding: 0; border:
 .tr-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 10px; }
 .tr-grid button { font-size: 11px; padding: 4px 2px; }
 .tl-tr { position: absolute; top: 30%; height: 40%; z-index: 4; background: rgba(225, 29, 46, 0.55); border: 1px solid #fff; border-radius: 4px; color: #fff; font-size: 11px; text-align: center; line-height: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+
+.fx-row { margin-bottom: 4px; }
+.fx-row .field { margin: 4px 0 8px 22px; }
+.fx-row .field label { display: none; }

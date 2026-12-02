@@ -67,6 +67,40 @@ export interface Keyframe {
   ease: Ease;
 }
 
+export interface Look {
+  filter: string | null;
+  /** How strong the filter preset is, 0..1. */
+  intensity: number;
+  brightness: number; // 1 = unchanged
+  contrast: number; // 1 = unchanged
+  saturation: number; // 1 = unchanged
+  temperature: number; // -1 cool .. 1 warm
+}
+
+export interface ClipFx {
+  blur?: number;
+  shake?: number;
+  vhs?: number;
+  glitch?: number;
+  vignette?: number;
+}
+
+export type MaskShape = 'rect' | 'rounded' | 'ellipse' | 'heart' | 'star' | 'split' | 'filmstrip';
+
+export interface MaskSpec {
+  shape: MaskShape;
+  /** Size and center offset as fractions of the clip's picture. */
+  w: number;
+  h: number;
+  x: number;
+  y: number;
+  /** Soft edge as a fraction of the picture's shorter side. */
+  feather: number;
+  invert: boolean;
+}
+
+export type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'difference' | 'add';
+
 /** A blur or pixelate box that hides whatever is under it (names, chats, addresses). */
 export interface BlurEffect {
   type: 'blur' | 'pixelate';
@@ -108,6 +142,14 @@ export interface Clip {
   speed?: number;
   /** Speed ramp: speed values at positions u (0 = clip start, 1 = clip end). */
   ramp?: SpeedPoint[];
+  /** Color: a filter preset and manual adjustments. */
+  look?: Look;
+  /** Effects, each an amount from 0 (off) to 1. */
+  fx?: ClipFx;
+  /** Shape mask on the clip's picture. */
+  mask?: MaskSpec;
+  /** How the clip mixes with what is below it. */
+  blend?: BlendMode;
   /** Set on reversed clips: what to go back to when reversing again. */
   reversedFrom?: { mediaId: string; in: number; out: number };
   /** Transition into this clip from the clip that ends where this one starts. */

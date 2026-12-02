@@ -6,6 +6,7 @@ import type { ExportOptions } from '../lib/bridge';
 import { projectDuration } from '../model/ops';
 import { shortTime } from '../lib/format';
 import { projectPages } from '../lib/captions';
+import { prepareExport } from '../lib/exportPrep';
 
 interface Preset {
   id: string;
@@ -65,8 +66,10 @@ export default function ExportDialog() {
     setMessage('Starting');
     setDone(null);
     try {
+      const prep = prepareExport(proj);
       const r = await bridge().startExport({
-        project: proj,
+        project: prep.project,
+        masks: prep.masks,
         outFile: out,
         range: [start, end],
         audioOnly,

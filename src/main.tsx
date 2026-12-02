@@ -5,6 +5,7 @@ import { getState } from './store';
 import * as actions from './actions';
 import { engine } from './lib/playback';
 import { projectPages } from './lib/captions';
+import { prepareExport } from './lib/exportPrep';
 import type { Project } from './model/types';
 import captionFont from '../assets/fonts/Montserrat-ExtraBold.ttf?url';
 
@@ -23,6 +24,7 @@ if (window.crimson?.testMode) {
     getState,
     actions,
     engine,
+    prepareExport,
     captions: (p: Project) => (p.captions?.enabled ? { pages: projectPages(p), style: p.captions.style } : undefined),
   };
 }
