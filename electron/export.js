@@ -58,7 +58,8 @@ async function runExport(job, onProgress) {
       }
     }
     const captions = job.captions && job.captions.pages && job.captions.pages.length ? job.captions : null;
-    if (captions && !job.audioOnly) {
+    const hasText = project.clips.some((c) => c.text);
+    if ((captions || hasText) && !job.audioOnly) {
       // libass reads the caption font from this folder (copied out of the app package).
       fs.mkdirSync(path.join(tmp, 'fonts'));
       for (const f of fs.readdirSync(FONTS_DIR)) if (f.endsWith('.ttf')) fs.copyFileSync(path.join(FONTS_DIR, f), path.join(tmp, 'fonts', f));
@@ -78,13 +79,16 @@ async function runExport(job, onProgress) {
       if (!job.audioOnly) {
         const vf = path.join(tmp, `v${i}.mp4`);
         delete opts.subtitles;
+        opts.extraFiles = [];
         if (captions && captions.pages.some((p) => p.end > ch.start && p.start < ch.end)) {
           const name = `subs${i}.ass`;
           fs.writeFileSync(path.join(tmp, name), buildAss(captions.pages, captions.style, project.width - (project.width % 2), project.height - (project.height % 2), [ch.start, ch.end]));
           opts.subtitles = name;
         }
+        const vargs = videoChunkArgs(project, ch, vf, opts);
+        for (const f of opts.extraFiles) fs.writeFileSync(path.join(tmp, f.name), f.content);
         try {
-          await exec(videoChunkArgs(project, ch, vf, opts), base + share * 0.2, share * 0.8, len);
+          await exec(vargs, base + share * 0.2, share * 0.8, len);
         } catch (e) {
           if (opts.encoder === 'gpu' && !state.cancelled && i === 0) {
             // GPU encoder missing or busy: switch to the CPU encoder for the whole export.

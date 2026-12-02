@@ -8,6 +8,7 @@ import { findClip, findMedia, findTrack } from '../model/ops';
 import { clipEnd } from '../model/types';
 import { resolveClip, setValueAt } from '../model/anim';
 import { effectBox, layerSize } from '../lib/compose';
+import { textBox } from '../lib/text';
 import { getState } from '../store';
 
 /**
@@ -26,6 +27,7 @@ function TransformBox({ frame }: { frame: { w: number; h: number } }) {
   const H = project.height;
   let box: { x: number; y: number; w: number; h: number };
   if (c.effect) box = effectBox(c, W, H, 1);
+  else if (c.text) box = textBox(c, W, H);
   else {
     const m = findMedia(project, c.mediaId);
     if (!m || !m.width || !m.height) return null;
@@ -48,6 +50,9 @@ function TransformBox({ frame }: { frame: { w: number; h: number } }) {
         if (mode === 'move') {
           setValueAt(clip, 'x', t, Math.round((start.x + dx) * 1000) / 1000);
           setValueAt(clip, 'y', t, Math.round((start.y + dy) * 1000) / 1000);
+        } else if (clip.text) {
+          const grow = (box.w / W + dx * 2) / (box.w / W);
+          setValueAt(clip, 'scale', t, Math.min(6, Math.max(0.1, Math.round(start.scale * grow * 1000) / 1000)));
         } else if (clip.effect) {
           clip.effect.w = Math.min(1, Math.max(0.02, start.w + dx * 2));
           clip.effect.h = Math.min(1, Math.max(0.02, start.h + dy * 2));

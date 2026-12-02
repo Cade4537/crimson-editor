@@ -265,3 +265,7 @@ label.color input[type='color'] { width: 28px; height: 22px; padding: 0; border:
 .fx-row { margin-bottom: 4px; }
 .fx-row .field { margin: 4px 0 8px 22px; }
 .fx-row .field label { display: none; }
+
+.clip.textclip { background: linear-gradient(180deg, #3a2a12, #2a1f10); border-color: #e8a33d; }
+.text-area { width: 100%; min-height: 64px; resize: vertical; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); padding: 6px 8px; font: inherit; outline: none; margin-bottom: 10px; }
+.text-area:focus { border-color: var(--accent); }

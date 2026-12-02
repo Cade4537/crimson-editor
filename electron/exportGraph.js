@@ -11,6 +11,7 @@ const MAX_INPUTS_PER_CHUNK = 24;
 const MAX_CHUNK_SECONDS = 300;
 
 const { hasRamp, clipDuration, clipEnd, srcAt, reshaped } = require('./speed');
+const { buildTextAss } = require('./ass');
 
 /**
  * Turn transitions into export layers: the two clips are shortened so they stop at the
@@ -58,7 +59,7 @@ function exportClips(project) {
     const layer = videoTracks.length - 1 - i; // bottom video track draws first
     for (const c of project.clips) {
       if (c.trackId !== t.id) continue;
-      if (c.effect || c.xfade) {
+      if (c.effect || c.xfade || c.text) {
         video.push({ clip: c, media: null, layer });
         continue;
       }
@@ -504,6 +505,17 @@ function videoChunkArgs(project, chunk, outFile, opts) {
     if (clip.effect) {
       filters.push(...effectFilters(clip, W, H, chunk, base, next, fps));
       base = next;
+      return;
+    }
+    if (clip.text) {
+      // text is drawn by libass from an ASS file written next to the render (see electron/ass.js)
+      const ass = buildTextAss(clip, W, H, [chunk.start, chunk.end]);
+      if (ass) {
+        const name = `text_${i}_${clip.id.replace(/[^\w-]/g, '')}.ass`;
+        if (opts.extraFiles) opts.extraFiles.push({ name, content: ass });
+        filters.push(`[${base}]subtitles=filename=${name}:fontsdir=fonts[${next}]`);
+        base = next;
+      }
       return;
     }
     if (clip.xfade) {

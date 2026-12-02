@@ -7,7 +7,8 @@ import {
 } from '../model/ops';
 import { cachedImage, loadPeaks, peaksReady } from '../lib/media';
 import { clamp, shortTime, snapToFrame } from '../lib/format';
-import { importPaths, splitAtPlayhead, deleteSelection, closeGapsOnSelectedTracks, addBlurBoxAtPlayhead } from '../actions';
+import { importPaths, splitAtPlayhead, deleteSelection, closeGapsOnSelectedTracks, addBlurBoxAtPlayhead, addTextAtPlayhead } from '../actions';
+import { TEXT_TEMPLATES } from '../lib/text';
 import { MEDIA_DRAG_TYPE } from './MediaBin';
 import { projectPages } from '../lib/captions';
 import { keyframeTimes } from '../model/anim';
@@ -177,11 +178,12 @@ const ClipView = memo(function ClipView({ clip, media, kind, zoom, scrollX, view
 
   if (left > viewW || left + width < 0) return null;
   const mediaKind = media?.kind ?? 'video';
-  const isFx = !!clip.effect;
-  const cls = `clip ${isFx ? 'effect' : kind === 'audio' ? 'audio' : mediaKind === 'image' ? 'image' : 'video'}${selected ? ' selected' : ''}${!isFx && (!media || media.missing) ? ' missing' : ''}`;
+  const isFx = !!clip.effect || !!clip.text;
+  const cls = `clip ${clip.text ? 'textclip' : isFx ? 'effect' : kind === 'audio' ? 'audio' : mediaKind === 'image' ? 'image' : 'video'}${selected ? ' selected' : ''}${!isFx && (!media || media.missing) ? ' missing' : ''}`;
   const kfs = keyframeTimes(clip);
   const badges: string[] = [];
-  if (isFx) badges.push(`${Math.round(clip.effect!.w * 100)}×${Math.round(clip.effect!.h * 100)}%`);
+  if (clip.effect) badges.push(`${Math.round(clip.effect.w * 100)}×${Math.round(clip.effect.h * 100)}%`);
+  else if (clip.text) badges.push(clip.text.font);
   else if (kind === 'video') {
     if (clip.frame === 'blur') badges.push('Blur fill');
     if (clip.frame === 'fill') badges.push('Fill');
@@ -201,7 +203,7 @@ const ClipView = memo(function ClipView({ clip, media, kind, zoom, scrollX, view
   return (
     <div className={cls} style={{ left, width }} onPointerDown={(e) => onPointerDown(e, clip, 'move')}>
       {drawW > 0 && <canvas ref={canvasRef} style={{ left: x0, width: drawW }} />}
-      {width > 30 && <div className="label" style={{ left: Math.max(5, x0 + 5) }}>{isFx ? (clip.effect!.type === 'blur' ? '◫ Blur box' : '▦ Pixelate box') : media?.name ?? 'Missing media'}</div>}
+      {width > 30 && <div className="label" style={{ left: Math.max(5, x0 + 5) }}>{clip.text ? `T ${clip.text.text.split('\n')[0]}` : isFx ? (clip.effect!.type === 'blur' ? '◫ Blur box' : '▦ Pixelate box') : media?.name ?? 'Missing media'}</div>}
       {kfs.map((kt) => {
         const kx = (kt - clip.start) * zoom;
         return kx >= 0 && kx <= width ? <span key={kt} className="kf-dot" style={{ left: kx }} /> : null;
@@ -214,6 +216,29 @@ const ClipView = memo(function ClipView({ clip, media, kind, zoom, scrollX, view
     </div>
   );
 });
+
+/** Text button with templates (titles, lower thirds, sponsor credits...). */
+function TextMenu() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener('pointerdown', close);
+    return () => window.removeEventListener('pointerdown', close);
+  }, [open]);
+  return (
+    <span style={{ position: 'relative' }}>
+      <button className="icon" title="Add text at the playhead (T)" onClick={() => setOpen(!open)}>T Text ▾</button>
+      {open && (
+        <div className="context-menu" style={{ position: 'absolute', top: '100%', left: 0, bottom: 'auto' }} onPointerDown={(e) => e.stopPropagation()}>
+          {TEXT_TEMPLATES.map((t) => (
+            <button key={t.name} onClick={() => { addTextAtPlayhead(t.name); setOpen(false); }}>{t.name}</button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}
 
 // ---------- ruler ----------
 
@@ -569,6 +594,7 @@ export default function Timeline() {
         <button className="icon" title="Close gaps (Shift+G)" onClick={closeGapsOnSelectedTracks}>Close gaps</button>
         <span className="sep" />
         <button className="icon" title="Add a blur box at the playhead to hide sensitive info (B)" onClick={addBlurBoxAtPlayhead}>◫ Blur box</button>
+        <TextMenu />
         <span className="sep" />
         <button className="icon" title="Undo (Ctrl+Z)" onClick={() => st().undo()}>↶</button>
         <button className="icon" title="Redo (Ctrl+Shift+Z)" onClick={() => st().redo()}>↷</button>

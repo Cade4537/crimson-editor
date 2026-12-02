@@ -5,6 +5,8 @@ import { clipEnd } from '../model/types';
 import SpeedControls from './SpeedControls';
 import TransitionControls from './TransitionControls';
 import LookControls from './LookControls';
+import { FONTS } from '../lib/text';
+import type { TextAnim, TextSpec } from '../model/types';
 import { ANIM_PROPS, isAnimated, keyframeAt, keyframeTimes, setEaseAt, setValueAt, toggleKeyframe, valueAt } from '../model/anim';
 import { clipDuration } from '../model/types';
 import { findMedia, findTrack, withLinked } from '../model/ops';
@@ -214,6 +216,71 @@ function ClipInspector({ clip, project }: { clip: Clip; project: Project }) {
   );
 }
 
+const ANIMS: { id: TextAnim; label: string }[] = [
+  { id: 'none', label: 'None' },
+  { id: 'fade', label: 'Fade' },
+  { id: 'pop', label: 'Pop' },
+  { id: 'slide', label: 'Slide' },
+  { id: 'typewriter', label: 'Type' },
+];
+
+function TextInspector({ clip, project }: { clip: Clip; project: Project }) {
+  const edit = useStore((s) => s.edit);
+  const selection = useStore((s) => s.selection);
+  const targets = (p: Project) => p.clips.filter((c) => selection.includes(c.id) && c.text);
+  const tx = (fn: (t: TextSpec) => void) => (p: Project) => targets(p).forEach((c) => fn(c.text!));
+  const t = clip.text!;
+  return (
+    <>
+      <div className="hint" style={{ marginBottom: 8 }}>{timecode(clip.start, project.fps)} · {clipDuration(clip).toFixed(2)}s · drag the text in the preview to move it</div>
+      <textarea className="text-area" value={t.text} onChange={(e) => edit(tx((x) => (x.text = e.target.value)))} onKeyDown={(e) => e.stopPropagation()} />
+      <div className="row">
+        <div className="field">
+          <label><span>Font</span></label>
+          <select style={{ width: '100%' }} value={t.font} onChange={(e) => edit(tx((x) => (x.font = e.target.value)))}>
+            {FONTS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label><span>Align</span></label>
+          <div className="seg">
+            {(['left', 'center', 'right'] as const).map((a) => (
+              <button key={a} className={t.align === a ? 'active' : ''} onClick={() => edit(tx((x) => (x.align = a)))}>{a === 'left' ? '⇤' : a === 'center' ? '↔' : '⇥'}</button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <Slider label="Size" value={t.size} min={0.015} max={0.3} step={0.001} format={(v) => `${Math.round(v * 1000) / 10}%`} onChange={(p, v) => tx((x) => (x.size = v))(p)} />
+      <div className="row" style={{ marginBottom: 10 }}>
+        <label className="color"><input type="color" value={t.color} onChange={(e) => edit(tx((x) => (x.color = e.target.value)))} /> Text</label>
+        <label className="color"><input type="color" value={t.outline} onChange={(e) => edit(tx((x) => (x.outline = e.target.value)))} /> Outline</label>
+        <label className="color"><input type="color" value={t.boxColor} onChange={(e) => edit(tx((x) => (x.boxColor = e.target.value)))} /> Box</label>
+      </div>
+      <div className="row">
+        <Slider label="Outline" value={t.outlineWidth} min={0} max={0.25} step={0.005} format={pct} onChange={(p, v) => tx((x) => (x.outlineWidth = v))(p)} />
+        <label className="color" style={{ marginTop: 8 }}><input type="checkbox" checked={t.box} onChange={(e) => edit(tx((x) => (x.box = e.target.checked)))} /> Background box</label>
+      </div>
+      <div className="field">
+        <label><span>Comes in</span></label>
+        <div className="seg">{ANIMS.map((a) => <button key={a.id} className={t.animIn === a.id ? 'active' : ''} onClick={() => edit(tx((x) => (x.animIn = a.id)))}>{a.label}</button>)}</div>
+      </div>
+      <div className="field">
+        <label><span>Goes out</span></label>
+        <div className="seg">{ANIMS.filter((a) => a.id !== 'typewriter').map((a) => <button key={a.id} className={t.animOut === a.id ? 'active' : ''} onClick={() => edit(tx((x) => (x.animOut = a.id)))}>{a.label}</button>)}</div>
+      </div>
+      <div className="section">Position</div>
+      <AnimSlider clip={clip} prop="scale" targets={targets} label="Scale" min={0.1} max={4} step={0.01} format={pct} />
+      <div className="row">
+        <AnimSlider clip={clip} prop="x" targets={targets} label="Position X" min={-0.5} max={0.5} step={0.001} format={pct} />
+        <AnimSlider clip={clip} prop="y" targets={targets} label="Position Y" min={-0.5} max={0.5} step={0.001} format={pct} />
+      </div>
+      <AnimSlider clip={clip} prop="rotation" targets={targets} label="Rotation" min={-180} max={180} step={0.5} format={(v) => `${Math.round(v * 10) / 10}°`} />
+      <AnimSlider clip={clip} prop="opacity" targets={targets} label="Opacity" min={0} max={1} step={0.01} format={pct} />
+      <EaseRow clip={clip} targets={targets} />
+    </>
+  );
+}
+
 function EffectInspector({ clip, project }: { clip: Clip; project: Project }) {
   const edit = useStore((s) => s.edit);
   const selection = useStore((s) => s.selection);
@@ -311,9 +378,13 @@ export default function Inspector() {
   const clip = selection.length ? project.clips.find((c) => c.id === selection[0]) : undefined;
   return (
     <div className="panel">
-      <div className="panel-head">{clip ? (clip.effect ? 'Blur box' : 'Clip') : 'Project'}</div>
+      <div className="panel-head">{clip ? (clip.effect ? 'Blur box' : clip.text ? 'Text' : 'Clip') : 'Project'}</div>
       <div className="panel-body">
-        {clip ? clip.effect ? <EffectInspector clip={clip} project={project} /> : <ClipInspector clip={clip} project={project} /> : <ProjectInspector project={project} />}
+        {clip ? (
+          clip.effect ? <EffectInspector clip={clip} project={project} /> : clip.text ? <TextInspector clip={clip} project={project} /> : <ClipInspector clip={clip} project={project} />
+        ) : (
+          <ProjectInspector project={project} />
+        )}
       </div>
     </div>
   );

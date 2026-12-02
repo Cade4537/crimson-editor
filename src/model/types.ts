@@ -99,6 +99,25 @@ export interface MaskSpec {
   invert: boolean;
 }
 
+export type TextAnim = 'none' | 'fade' | 'pop' | 'slide' | 'typewriter';
+
+export interface TextSpec {
+  text: string;
+  font: string;
+  /** Text height as a fraction of the frame height. */
+  size: number;
+  color: string;
+  outline: string;
+  /** Outline width as a fraction of the text size. */
+  outlineWidth: number;
+  box: boolean;
+  boxColor: string;
+  /** center: x/y is the middle of the text. left/right: x is that edge. */
+  align: 'left' | 'center' | 'right';
+  animIn: TextAnim;
+  animOut: TextAnim;
+}
+
 export type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'difference' | 'add';
 
 /** A blur or pixelate box that hides whatever is under it (names, chats, addresses). */
@@ -154,6 +173,8 @@ export interface Clip {
   reversedFrom?: { mediaId: string; in: number; out: number };
   /** Transition into this clip from the clip that ends where this one starts. */
   transition?: Transition;
+  /** Set on text clips (titles, lower thirds...): these clips have no media. */
+  text?: TextSpec;
   /** Set on blur boxes: these clips have no media and hide what is below them. */
   effect?: BlurEffect;
 }

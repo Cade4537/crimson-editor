@@ -14,6 +14,9 @@ A free, offline video editor for Windows, built for content creation: gameplay h
 - **Horizontal to vertical:** one click Full vertical (crop) or Blur fill for the whole project, or per clip
 - **Speed:** presets, a free slider and speed ramps with a curve editor; reverse and freeze frame
 - **Transitions:** 19 types between clips, with one click to use on every cut
+- **Text:** titles, lower thirds, sponsor credits, chapters and end cards with animations
+- **Color and effects:** 10 filters, color adjustments, blur, shake, VHS, glitch, vignette
+- **Masks and blending:** 7 mask shapes with soft edges, 8 blend modes
 - **Keyframes:** animate scale, position, rotation, opacity and volume, with smooth, steady or jump movement
 - **Blur boxes:** blur or pixelate sensitive info (box or oval), drag them in the preview, and keyframe them to follow movement
 - **Clip settings:** fit, fill or blur fill, scale, position, rotation, mirror, opacity, volume, fades

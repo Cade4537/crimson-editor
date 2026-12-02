@@ -8,6 +8,7 @@ import { clipAlpha, drawClip, drawEffect } from './compose';
 import { resolveClip, valueAt } from '../model/anim';
 import { drawCaption, pageAt, projectPages } from './captions';
 import { drawTransition, projectTransitions } from './transitions';
+import { drawText } from './text';
 import type { TransitionWindow } from './transitions';
 import { getState, useStore } from '../store';
 
@@ -354,6 +355,10 @@ class PlaybackEngine {
         continue;
       }
       const c0 = item.c;
+      if (c0.text) {
+        drawText(ctx, resolveClip(c0, t), t, p.width, p.height, k);
+        continue;
+      }
       if (c0.effect) {
         drawEffect(ctx, resolveClip(c0, t), p.width, p.height, k);
         continue;

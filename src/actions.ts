@@ -3,12 +3,13 @@ import { bridge } from './lib/bridge';
 import type { ProbeInfo } from './lib/bridge';
 import { getState } from './store';
 import {
-  addBlurBox, makeClip, closeGaps, deleteClips, rippleInsertGap, videoLayersAt, findClip, findMedia, linkClips, moveClips, newProject, pasteClips, placeMedia,
+  addBlurBox, addTextClip, makeClip, closeGaps, deleteClips, rippleInsertGap, videoLayersAt, findClip, findMedia, linkClips, moveClips, newProject, pasteClips, placeMedia,
   projectDuration, rippleRemoveRanges, splitAt, tracksOfKind, uid, unlinkClips, withLinked,
 } from './model/ops';
 import type { MediaItem, Project } from './model/types';
 import { clipEnd, srcAt, timeAtSrc } from './model/types';
 import { engine } from './lib/playback';
+import { DEFAULT_TEXT, TEXT_TEMPLATES } from './lib/text';
 import { clamp, snapToFrame } from './lib/format';
 
 // ---------- media ----------
@@ -399,6 +400,16 @@ export async function reverseClip() {
   } catch (e) {
     getState().toast(`Reverse failed: ${errText(e)}`, 'error');
   }
+}
+
+export function addTextAtPlayhead(template = 'Title') {
+  const s = getState();
+  const t = TEXT_TEMPLATES.find((x) => x.name === template) ?? TEXT_TEMPLATES[0];
+  let id = '';
+  s.edit((p) => {
+    id = addTextClip(p, snapToFrame(s.playhead, p.fps), { ...DEFAULT_TEXT, ...t.text }, t.length, t.clip);
+  });
+  s.set('selection', [id]);
 }
 
 export function addBlurBoxAtPlayhead() {

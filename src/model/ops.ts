@@ -2,7 +2,7 @@
 // the store runs them inside immer's produce(), so the real project stays immutable and every
 // edit becomes one undo step.
 
-import { BlurEffect, Clip, MediaItem, Project, SpeedPoint, Track, TrackKind, clipDuration, clipEnd, reshape, timeAtSrc } from './types';
+import { BlurEffect, Clip, TextSpec, MediaItem, Project, SpeedPoint, Track, TrackKind, clipDuration, clipEnd, reshape, timeAtSrc } from './types';
 
 /** Shortest a clip can be trimmed to, in seconds. */
 export const MIN_CLIP = 1 / 30;
@@ -68,7 +68,7 @@ export const findMedia = (p: Project, id: string) => p.media.find((m) => m.id ==
 export const tracksOfKind = (p: Project, kind: TrackKind) => p.tracks.filter((t) => t.kind === kind);
 
 export function sourceLength(p: Project, clip: Clip): number {
-  if (clip.effect) return IMAGE_SOURCE_LENGTH;
+  if (clip.effect || clip.text) return IMAGE_SOURCE_LENGTH;
   const m = findMedia(p, clip.mediaId);
   if (!m) return clip.out;
   return m.kind === 'image' ? IMAGE_SOURCE_LENGTH : m.duration;
@@ -446,7 +446,7 @@ export function pasteClips(p: Project, copied: Clip[], at: number): string[] {
   const base = Math.min(...copied.map((c) => c.start));
   const links = new Map<string, string>();
   const fresh = copied
-    .filter((c) => findTrack(p, c.trackId) && (c.effect || findMedia(p, c.mediaId)))
+    .filter((c) => findTrack(p, c.trackId) && (c.effect || c.text || findMedia(p, c.mediaId)))
     .map((c) => {
       let linkId: string | undefined;
       if (c.linkId) {
@@ -504,6 +504,24 @@ export function addBlurBox(p: Project, start: number, length = 5, effect: Partia
     id: uid('clp'), mediaId: EFFECT_MEDIA, trackId: track.id, start, in: 0, out: length,
     volume: 0, frame: 'fit', scale: 1, x: 0, y: 0, rotation: 0, mirror: false, opacity: 1, fadeIn: 0, fadeOut: 0, blurAmount: 0,
     effect: { ...BLUR_DEFAULT, ...effect },
+  };
+  p.clips.push(clip);
+  sortClips(p);
+  return clip.id;
+}
+
+export const TEXT_MEDIA = '__text';
+
+/** Add a text clip at a time, on the top video track (or a new one when that is busy there). */
+export function addTextClip(p: Project, start: number, text: TextSpec, length: number, partial: Partial<Clip> = {}): string {
+  let track = tracksOfKind(p, 'video')[0];
+  const busy = (t: Track) => p.clips.some((c) => c.trackId === t.id && c.start < start + length && clipEnd(c) > start);
+  if (!track || busy(track) || track.locked) track = addTrack(p, 'video');
+  const clip: Clip = {
+    id: uid('clp'), mediaId: TEXT_MEDIA, trackId: track.id, start, in: 0, out: length,
+    volume: 0, frame: 'fit', scale: 1, x: 0, y: 0, rotation: 0, mirror: false, opacity: 1, fadeIn: 0, fadeOut: 0, blurAmount: 0,
+    ...partial,
+    text: { ...text },
   };
   p.clips.push(clip);
   sortClips(p);

@@ -218,7 +218,7 @@ if (sped.speed !== 2) throw new Error('speed not set');
 await page.getByRole('button', { name: 'Hero', exact: true }).click();
 if (!(await v1Clip(0)).ramp) throw new Error('ramp not set');
 await shot('09-speed-ramp');
-await page.getByRole('button', { name: 'None', exact: true }).click();
+await page.locator('.field', { hasText: 'Speed ramp' }).getByRole('button', { name: 'None', exact: true }).click();
 await page.getByRole('button', { name: '1×', exact: true }).click();
 // freeze frame at 1s
 await page.evaluate(() => window.__crimson.getState().setPlayhead(1));
@@ -253,16 +253,37 @@ await page.evaluate((t) => window.__crimson.getState().setPlayhead(t), second.st
 await page.waitForTimeout(900);
 await shot('10-transition');
 
+step('filters, effects, mask and text');
+first = await v1Clip(0);
+await page.evaluate((id) => window.__crimson.getState().select([id]), first.id);
+await page.getByRole('button', { name: 'Cinematic', exact: true }).click();
+await page.locator('.fx-row', { hasText: 'Vignette' }).locator('input[type=checkbox]').check();
+await page.getByRole('button', { name: 'Circle', exact: true }).click();
+const styled = await v1Clip(0);
+console.log('  look', styled.look?.filter, 'fx', JSON.stringify(styled.fx), 'mask', styled.mask?.shape);
+if (styled.look?.filter !== 'cinematic' || !styled.fx?.vignette || styled.mask?.shape !== 'ellipse') throw new Error('look/fx/mask not set');
+await page.evaluate(() => window.__crimson.getState().setPlayhead(0.6));
+await page.getByRole('button', { name: 'T Text ▾' }).click();
+await page.getByRole('button', { name: 'Lower third', exact: true }).click();
+await page.locator('.text-area').fill('Jxstoni\nCrimson Editor');
+const txt = await page.evaluate(() => window.__crimson.getState().project.clips.find((c) => c.text)?.text.text);
+console.log('  text clip', JSON.stringify(txt));
+if (txt !== 'Jxstoni\nCrimson Editor') throw new Error('text clip not created');
+await page.evaluate(() => window.__crimson.getState().setPlayhead(1.4));
+await page.waitForTimeout(900);
+await shot('11-look-text');
+
 step('export');
 const out = path.join(os.tmpdir(), `crimson-e2e-${Date.now()}.mp4`);
 const result = await page.evaluate(async (outFile) => {
   const s = window.__crimson.getState();
   const p = s.project;
   const end = Math.max(...p.clips.map((c) => c.start + c.out - c.in));
-  return window.crimson.startExport({ project: p, outFile, range: [0, end], audioOnly: false, captions: window.__crimson.captions(p), opts: { codec: 'h264', encoder: 'cpu', quality: 'small' } });
+  const prep = window.__crimson.prepareExport(p);
+  return window.crimson.startExport({ project: prep.project, masks: prep.masks, outFile, range: [0, end], audioOnly: false, captions: window.__crimson.captions(p), opts: { codec: 'h264', encoder: 'cpu', quality: 'small' } });
 }, out);
 console.log('  exported', result.outFile, fs.statSync(out).size, 'bytes');
-execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', '1.25', '-i', out, '-frames:v', '1', '-vf', 'scale=360:-1', path.join(shots, '08-export-frame.png')]);
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', '1.4', '-i', out, '-frames:v', '1', '-vf', 'scale=360:-1', path.join(shots, '08-export-frame.png')]);
 
 step('save and reopen project');
 const saved = await page.evaluate(() => {

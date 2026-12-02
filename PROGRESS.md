@@ -1,6 +1,6 @@
 # Crimson Editor progress
 
-**Overall: 63%** (as of v0.5.0)
+**Overall: 75%** (as of v0.6.0)
 
 Each plan section has a weight for how much work it is. Its share of the total counts toward the percentage by how much of it is done.
 
@@ -14,12 +14,12 @@ Each plan section has a weight for how much work it is. Its share of the total c
 | Subtitles (local AI) | 6 | 90% | Runs on the CPU; GPU speedup and more animation styles still to do |
 | Keyframes and speed | 8 | 100% | |
 | Transitions | 6 | 85% | Custom shader transitions and audio crossfades still to do |
-| Masking and compositing | 5 | 15% | Box and oval blur areas; shape masks on clips, blend modes, picture in picture styling still to do |
+| Masking and compositing | 5 | 75% | Keyframed masks, picture in picture border and shadow still to do |
 | Background removal | 6 | 0% | |
 | Motion tracking | 6 | 0% | |
 | Stabilization | 3 | 0% | |
-| Text, stickers, overlays | 6 | 5% | Images can be layered as overlays |
-| Effects and filters | 6 | 10% | Blur and pixelate boxes |
+| Text, stickers, overlays | 6 | 85% | Built in sticker pack and looping text animations still to do |
+| Effects and filters | 6 | 75% | LUT import, lens flare and body outline still to do |
 | Audio | 2 | 100% | |
 | Preview player | 5 | 85% | Needs the GPU (WebGL) renderer once effects arrive |
 | Export | 5 | 85% | Background export queue still to do |
@@ -28,6 +28,9 @@ Each plan section has a weight for how much work it is. Its share of the total c
 | Look and distribution | 3 | 85% | Bundled AI models still to do |
 
 ## Release log
+
+### v0.6.0 (75%)
+Color: 10 one tap filters (Cinematic, Vivid, Warm, Cool, Vintage, Faded, Black & white, Noir, Portrait, Food) with strength, plus brightness, contrast, saturation and temperature. Effects: blur, camera shake, VHS, glitch and vignette. Masks: box, rounded, circle, heart, star, split and filmstrip with soft edge and invert. Blend modes: multiply, screen, overlay, darken, lighten, difference and add. Text: T or the Text menu adds titles, lower thirds, sponsor credits, chapters, end cards and caption boxes in Montserrat, Bebas Neue or Inter, with color, outline, background box, alignment, fade/pop/slide/typewriter in and out, and keyframes; drag text in the preview. Exported text and captions now match the preview size exactly (captions used to export slightly smaller).
 
 ### v0.5.0 (63%)
 Speed: 0.25x to 4x presets, a free speed slider (1/8x to 8x), and speed ramps (Montage, Hero, Bullet, Flash in, Flash out) with a curve editor; sound keeps its pitch at constant speeds and is muted on ramps. Every cut, trim, ripple and dead space removal stays frame exact on sped up and ramped clips. Reverse (Ctrl+R, again to undo) and freeze frame (Shift+F, holds 2 seconds and pushes the rest). 19 transitions (dissolve, dips, pushes, wipes, soft wipes, circles, clock, zoom, blur, pixelate) with length control and "use on every cut", shown on the timeline; exports through FFmpeg's xfade so they match the preview.

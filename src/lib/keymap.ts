@@ -45,6 +45,7 @@ export const commands: Command[] = [
   { id: 'link', label: 'Link / unlink audio and video', group: 'Editing', key: 'Ctrl+L', run: A.toggleLink },
   { id: 'reverse', label: 'Reverse clip', group: 'Editing', key: 'Ctrl+R', run: A.reverseClip },
   { id: 'freeze', label: 'Freeze frame (2 seconds)', group: 'Editing', key: 'Shift+F', run: () => A.freezeFrame() },
+  { id: 'text', label: 'Add text', group: 'Editing', key: 'T', run: () => A.addTextAtPlayhead() },
   { id: 'blur-box', label: 'Add blur box', group: 'Editing', key: 'B', run: A.addBlurBoxAtPlayhead },
   { id: 'marker', label: 'Add marker', group: 'Editing', key: 'M', run: A.addMarker },
   { id: 'ripple-trim', label: 'Toggle ripple trim', group: 'Editing', key: 'R', run: () => s().set('rippleTrim', !s().rippleTrim) },
