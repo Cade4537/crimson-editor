@@ -48,7 +48,7 @@ interface State {
   /** Proxy build progress per media path, 0..1. */
   proxyProgress: Record<string, number>;
   /** Background removal in progress. */
-  cutoutBusy: { path: string; stage: string; fraction: number; provider?: string } | null;
+  cutoutBusy: { path: string; stage: string; fraction: number; provider?: string; secondsLeft?: number } | null;
   updateReady: string | null;
   /** Export running in the background (the Export window can be closed meanwhile). */
   exportState: { running: boolean; fraction: number; message: string; done: string | null };

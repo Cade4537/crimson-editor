@@ -8,6 +8,7 @@ const { runExport, cancelExport } = require('./export');
 const whisper = require('./whisper');
 const beats = require('./beats');
 const cutout = require('./cutout');
+const enhance = require('./enhance');
 const { trackBox } = require('./track');
 
 const isDev = !app.isPackaged && process.argv.includes('--dev');
@@ -322,6 +323,25 @@ ipcMain.handle('media:cutout', async (_e, opts) => {
   const info = await media.probe(job.out);
   info.alpha = true;
   info.name = `${path.basename(opts.path).replace(/\.[^.]+$/, '')} (${opts.mode === 'ai' ? 'cutout' : 'keyed'}).webm`;
+  return info;
+});
+ipcMain.handle('media:enhance', async (_e, opts) => {
+  if (!isAllowed(opts.path)) throw new Error('File not imported');
+  const dir = path.join(cacheRoot(), 'derived');
+  fs.mkdirSync(dir, { recursive: true });
+  const out = path.join(dir, `${media.cacheKey(opts.path)}-enhance-${opts.targetHeight}-${Math.round(opts.strength * 100)}-${Math.round(opts.start * 1000)}-${Math.round(opts.duration * 1000)}.mp4`);
+  if (!fs.existsSync(out)) {
+    let last = -1;
+    await enhance.enhance({ ...opts, out }, (p) => {
+      if (p.fraction - last >= 0.005 || p.fraction >= 1) {
+        last = p.fraction;
+        send('media:cutout-progress', { path: opts.path, ...p });
+      }
+    });
+  }
+  allow(out);
+  const info = await media.probe(out);
+  info.name = `${path.basename(opts.path).replace(/\.[^.]+$/, '')} (enhanced ${info.height}p).mp4`;
   return info;
 });
 ipcMain.handle('media:cutout-cancel', async (_e, file) => cutout.cancel(file));

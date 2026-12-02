@@ -19,4 +19,6 @@ cd "$OUT"
 # a red square moving over a green screen, for keying
 [ -f greenscreen.mp4 ] || ffmpeg -v error -y -f lavfi -i "color=c=0x00b140:s=1280x720:r=30:d=3" -f lavfi -i "color=c=red:s=240x240:d=3" \
   -filter_complex "[0][1]overlay=x='200+200*t':y=240" -c:v libx264 -pix_fmt yuv420p greenscreen.mp4
+# a soft, low resolution clip, for AI enhance
+[ -f soft.mp4 ] || ffmpeg -v error -y -f lavfi -i "testsrc2=s=1280x720:r=30:d=1" -vf "scale=320:180,gblur=sigma=0.6" -c:v libx264 -crf 30 -pix_fmt yuv420p soft.mp4
 echo "$OUT"

@@ -568,7 +568,9 @@ function videoChunkArgs(project, chunk, outFile, opts) {
   // Burned in captions: a relative file name (FFmpeg runs inside the export's temp folder),
   // which avoids the escaping trouble of Windows paths inside a filter graph.
   const subs = opts.subtitles ? `subtitles=filename=${opts.subtitles}:fontsdir=fonts,` : '';
-  filters.push(`[${base}]${subs}format=yuv420p[vout]`);
+  // optional final sharpening for soft footage
+  const sharpen = { light: 'unsharp=5:5:0.5:5:5:0,', strong: 'unsharp=5:5:1.0:5:5:0,' }[opts.sharpen] || '';
+  filters.push(`[${base}]${subs}${sharpen}format=yuv420p[vout]`);
   args.push('-filter_complex', filters.join(';'), '-map', '[vout]', '-t', num(len), '-r', String(fps), ...encoderArgs(opts, fps), '-an', outFile);
   return args;
 }

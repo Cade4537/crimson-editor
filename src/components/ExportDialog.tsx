@@ -142,6 +142,14 @@ export default function ExportDialog() {
                 </select>
               </div>
             </div>
+            <div className="field">
+              <label><span>Sharpen (helps soft or fuzzy footage)</span></label>
+              <div className="seg">
+                {(['off', 'light', 'strong'] as const).map((v) => (
+                  <button key={v} className={(opts.sharpen ?? 'off') === v ? 'active' : ''} onClick={() => setOpts({ ...opts, sharpen: v })}>{v === 'off' ? 'Off' : v === 'light' ? 'Light' : 'Strong'}</button>
+                ))}
+              </div>
+            </div>
             <div className="row">
               <div className="field">
                 <label><span>Quality</span></label>

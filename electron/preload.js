@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('crimson', {
   detectBeats: (file) => ipcRenderer.invoke('media:beats', file),
   derive: (opts) => ipcRenderer.invoke('media:derive', opts),
   cutout: (opts) => ipcRenderer.invoke('media:cutout', opts),
+  enhance: (opts) => ipcRenderer.invoke('media:enhance', opts),
   cutoutModels: () => ipcRenderer.invoke('media:cutout-models'),
   cancelCutout: (file) => ipcRenderer.invoke('media:cutout-cancel', file),
   onCutoutProgress: on('media:cutout-progress'),

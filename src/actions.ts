@@ -1,6 +1,6 @@
 // Commands used by buttons, menus and keyboard shortcuts.
 import { bridge } from './lib/bridge';
-import type { CutoutOpts, ProbeInfo } from './lib/bridge';
+import type { CutoutOpts, EnhanceOpts, ProbeInfo } from './lib/bridge';
 import { getState } from './store';
 import {
   addBlurBox, addTextClip, findTrack, makeClip, closeGaps, deleteClips, rippleInsertGap, videoLayersAt, findClip, findMedia, linkClips, moveClips, newProject, pasteClips, placeMedia,
@@ -610,6 +610,58 @@ export async function cutoutClip(settings: CutoutOpts | null) {
   } catch (e) {
     const msg = errText(e);
     getState().toast(msg === 'Cancelled' ? 'Background removal cancelled' : `Background removal failed: ${msg}`, msg === 'Cancelled' ? undefined : 'error');
+  } finally {
+    getState().set('cutoutBusy', null);
+  }
+}
+
+/** AI upscale the clip's footage into a sharper copy; null puts the original footage back. */
+export async function enhanceClip(settings: EnhanceOpts | null) {
+  const s = getState();
+  const c = targetVideoClip();
+  if (!c) {
+    s.toast('Select a video clip first');
+    return;
+  }
+  const group = s.project.clips.filter((x) => x.id === c.id || (c.linkId && x.linkId === c.linkId));
+  const groupIds = new Set(group.map((g) => g.id));
+  if (c.enhancedFrom) {
+    getState().edit((p) => {
+      for (const g of p.clips.filter((x) => groupIds.has(x.id) && x.enhancedFrom)) {
+        Object.assign(g, { mediaId: g.enhancedFrom!.mediaId, in: g.enhancedFrom!.in, out: g.enhancedFrom!.out });
+        delete g.enhancedFrom;
+      }
+    });
+  }
+  if (settings === null) return;
+  const base = getState().project.clips.find((x) => x.id === c.id)!;
+  const m = findMedia(getState().project, base.mediaId);
+  if (!m || !m.hasVideo || m.kind !== 'video') {
+    getState().toast('Enhance works on video clips');
+    return;
+  }
+  if (m.alpha) {
+    getState().toast('Enhance the clip before removing its background');
+    return;
+  }
+  const len = Math.abs(base.out - base.in);
+  getState().set('cutoutBusy', { path: m.path, stage: 'enhance', fraction: 0 });
+  try {
+    const info = await bridge().enhance({ ...settings, path: m.path, start: Math.min(base.in, base.out), duration: len, fps: m.fps || 30, width: m.width, height: m.height });
+    const up = addDerived(info);
+    getState().edit((p) => {
+      for (const g of p.clips.filter((x) => groupIds.has(x.id))) {
+        const l = g.out - g.in;
+        g.enhancedFrom = { mediaId: g.mediaId, in: g.in, out: g.out, settings };
+        g.mediaId = up.id;
+        g.in = 0;
+        g.out = Math.min(l, up.duration || l);
+      }
+    });
+    getState().toast('Clip enhanced', 'success');
+  } catch (e) {
+    const msg = errText(e);
+    getState().toast(msg === 'Cancelled' ? 'Enhance cancelled' : `Enhance failed: ${msg}`, msg === 'Cancelled' ? undefined : 'error');
   } finally {
     getState().set('cutoutBusy', null);
   }

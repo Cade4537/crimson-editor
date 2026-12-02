@@ -3,7 +3,7 @@ import { useStore, getState } from '../store';
 import type { Clip, SpeedPoint } from '../model/types';
 import { clipDuration } from '../model/types';
 import { setClipSpeed } from '../model/ops';
-import { cutoutClip, freezeFrame, reverseClip, stabilizeClip } from '../actions';
+import { cutoutClip, enhanceClip, freezeFrame, reverseClip, stabilizeClip } from '../actions';
 import { bridge } from '../lib/bridge';
 
 export const RAMP_PRESETS: { name: string; ramp: SpeedPoint[] }[] = [
@@ -140,6 +140,7 @@ export default function SpeedControls({ clip }: { clip: Clip }) {
           ))}
         </div>
       </div>
+      <EnhanceControls clip={clip} />
       <CutoutControls clip={clip} />
     </>
   );
@@ -162,13 +163,14 @@ function CutoutControls({ clip }: { clip: Clip }) {
   const choice = !cur ? 'off' : cur.mode === 'ai' ? cur.model : 'key';
   const size = (id: string) => (models[id] && !models[id].ready ? ` (${Math.round(models[id].sizeMB)} MB download)` : '');
   if (busy) {
-    const what = busy.stage === 'download' ? 'Downloading the model' : busy.stage === 'key' ? 'Keying' : 'Removing background';
+    const what = { download: 'Downloading the model', key: 'Keying', enhance: 'Enhancing' }[busy.stage] ?? 'Removing background';
+    const left = busy.secondsLeft && busy.fraction > 0.02 ? `, about ${busy.secondsLeft > 90 ? `${Math.round(busy.secondsLeft / 60)} min` : `${busy.secondsLeft}s`} left` : '';
     return (
       <div className="field">
-        <label><span>Background</span></label>
+        <label><span>Working on this clip</span></label>
         <div className="progress-row">
           <div className="bar"><div style={{ width: `${Math.round(busy.fraction * 100)}%` }} /></div>
-          <span>{what} {Math.round(busy.fraction * 100)}%{busy.provider === 'dml' ? ' (graphics card)' : ''}</span>
+          <span>{what} {Math.round(busy.fraction * 100)}%{left}{busy.provider === 'dml' ? ' (graphics card)' : ''}</span>
           <button onClick={() => bridge().cancelCutout(busy.path)}>Cancel</button>
         </div>
       </div>
@@ -199,6 +201,38 @@ function CutoutControls({ clip }: { clip: Clip }) {
         </>
       )}
       {choice !== 'off' && choice !== 'key' && <div className="hint">Runs on this PC. Put a background on the track below to see it through.</div>}
+    </div>
+  );
+}
+
+/** AI upscale for soft, fuzzy or low resolution clips. */
+function EnhanceControls({ clip }: { clip: Clip }) {
+  const busy = useStore((s) => s.cutoutBusy);
+  const media = useStore((s) => s.project.media.find((m) => m.id === (clip.enhancedFrom?.mediaId ?? clip.mediaId)));
+  const cur = clip.enhancedFrom?.settings;
+  const [strength, setStrength] = useState(cur?.strength ?? 0.6);
+  if (busy || !media || media.kind !== 'video') return null;
+  const sizes = [720, 1080, 1440, 2160].filter((h) => h > media.height).slice(0, 3);
+  const label = (h: number) => (h === 2160 ? '4K' : `${h}p`);
+  return (
+    <div className="field">
+      <label><span>Enhance (AI upscale for soft or fuzzy footage)</span></label>
+      <div className="seg">
+        <button className={!cur ? 'active' : ''} onClick={() => enhanceClip(null)}>Off</button>
+        <button title="Clean up and sharpen at the same size" className={cur?.targetHeight === media.height ? 'active' : ''} onClick={() => enhanceClip({ targetHeight: media.height, strength })}>Sharpen</button>
+        {sizes.map((h) => (
+          <button key={h} title={`Upscale to ${label(h)}`} className={cur?.targetHeight === h ? 'active' : ''} onClick={() => enhanceClip({ targetHeight: h, strength })}>{label(h)}</button>
+        ))}
+      </div>
+      <div className="row" style={{ marginTop: 6 }}>
+        <span className="hint" style={{ flex: 1 }}>Detail</span>
+        <div className="seg" style={{ flex: 2 }}>
+          {([['Natural', 0.6], ['Full AI', 1]] as const).map(([name, v]) => (
+            <button key={name} className={strength === v ? 'active' : ''} onClick={() => { setStrength(v); if (cur) enhanceClip({ targetHeight: cur.targetHeight, strength: v }); }}>{name}</button>
+          ))}
+        </div>
+      </div>
+      <div className="hint">Runs on this PC and can take a few minutes per minute of footage. Best on short clips that need it.</div>
     </div>
   );
 }

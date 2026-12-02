@@ -47,13 +47,15 @@ async function ensureModel(userData, id, onProgress) {
 let ortSessions = new Map();
 async function session(file) {
   if (ortSessions.has(file)) return ortSessions.get(file);
+  // models inside the app archive can't be opened by path, so they are read into memory
+  const source = file.includes('.asar') ? new Uint8Array(fs.readFileSync(file)) : file;
   const ort = require('onnxruntime-node');
   const threads = Math.max(1, Math.min(8, require('os').cpus().length - 1));
   let s;
   // the graphics card through DirectML on Windows when it works, otherwise the processor
   for (const providers of process.platform === 'win32' ? [['dml'], ['cpu']] : [['cpu']]) {
     try {
-      s = await ort.InferenceSession.create(file, { executionProviders: providers, intraOpNumThreads: threads, graphOptimizationLevel: 'all' });
+      s = await ort.InferenceSession.create(source, { executionProviders: providers, intraOpNumThreads: threads, graphOptimizationLevel: 'all' });
       s.crimsonProvider = providers[0];
       break;
     } catch (e) {
@@ -182,4 +184,4 @@ function cancel(file) {
   return true;
 }
 
-module.exports = { MODELS, modelReady, removeBackground, keyColor, cancel };
+module.exports = { MODELS, modelReady, removeBackground, keyColor, cancel, session, running };

@@ -16,6 +16,8 @@ export interface ExportOptions {
   encoder: 'cpu' | 'gpu';
   quality: 'high' | 'medium' | 'small';
   bitrate?: number;
+  /** Final sharpening for soft footage. */
+  sharpen?: 'off' | 'light' | 'strong';
 }
 export interface SpeechModel {
   id: string;
@@ -24,6 +26,8 @@ export interface SpeechModel {
   english: boolean;
   downloaded: boolean;
 }
+/** AI upscale: output height (at least the source's) and how much of the AI result to use. */
+export type EnhanceOpts = { targetHeight: number; strength: number };
 export type CutoutOpts = { mode: 'ai'; model: 'fast' | 'people' } | { mode: 'key'; color: string; similarity: number; blend: number };
 
 export interface SubsProgress {
@@ -62,9 +66,10 @@ export interface CrimsonBridge {
   onTrackProgress(fn: (f: number) => void): Unsub;
   detectBeats(file: string): Promise<{ bpm: number; beats: number[] }>;
   cutout(opts: CutoutOpts & { path: string; start: number; duration: number; fps: number; width: number; height: number }): Promise<ProbeInfo>;
+  enhance(opts: EnhanceOpts & { path: string; start: number; duration: number; fps: number; width: number; height: number }): Promise<ProbeInfo>;
   cutoutModels(): Promise<Record<string, { label: string; sizeMB: number; ready: boolean }>>;
   cancelCutout(path: string): Promise<boolean>;
-  onCutoutProgress(fn: (p: { path: string; stage: 'download' | 'cutout' | 'key'; fraction: number; provider?: string }) => void): Unsub;
+  onCutoutProgress(fn: (p: { path: string; stage: 'download' | 'cutout' | 'key' | 'enhance'; fraction: number; provider?: string; secondsLeft?: number }) => void): Unsub;
   derive(opts: { kind: 'freeze' | 'reverse' | 'stabilize'; path: string; at?: number; start?: number; duration?: number; fps?: number; strength?: number }): Promise<ProbeInfo>;
   makeProxy(info: ProbeInfo): Promise<string | null>;
   onProxyProgress(fn: (p: { path: string; fraction: number }) => void): Unsub;

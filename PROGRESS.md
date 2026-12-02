@@ -1,6 +1,6 @@
 # Crimson Editor progress
 
-**Overall: 90%** (as of v0.8.0)
+**Overall: 90%** (as of v0.9.0)
 
 Each plan section has a weight for how much work it is. Its share of the total counts toward the percentage by how much of it is done.
 
@@ -19,6 +19,7 @@ Each plan section has a weight for how much work it is. Its share of the total c
 | Motion tracking | 6 | 80% | Tracking scale and rotation, and planar tracking still to do |
 | Stabilization | 3 | 85% | Rolling shutter correction and a live preview of the strength still to do |
 | Text, stickers, overlays | 6 | 85% | Built in sticker pack and looping text animations still to do |
+| Enhance (AI upscale) | 3 | 90% | Added at Caden's request. A faster model for 4K sources still to do |
 | Effects and filters | 6 | 75% | LUT import, lens flare and body outline still to do |
 | Audio | 2 | 100% | |
 | Preview player | 5 | 85% | Needs the GPU (WebGL) renderer once effects arrive |
@@ -28,6 +29,9 @@ Each plan section has a weight for how much work it is. Its share of the total c
 | Look and distribution | 3 | 85% | Bundled AI models still to do |
 
 ## Release log
+
+### v0.9.0 (90%)
+Enhance: an AI upscaler (Real-ESRGAN, built into the app, no download) for soft, fuzzy or low resolution clips. Pick a clip and choose Sharpen (cleans up at the same size) or upscale to 720p, 1080p, 1440p or 4K. Natural keeps some of the original texture, Full AI uses only the AI result. It works per clip, shows the time left and can be cancelled, and Off puts the original back. Export now has a Sharpen setting (Off, Light, Strong) for the whole video. The new section counts toward the total, so the percentage stays at 90.
 
 ### v0.8.0 (90%)
 Motion tracking: select a blur box, text or sticker, park it over something that moves and press Track motion; it follows the target and writes position keyframes you can fix by hand (in testing it stayed within 3 px of a fast moving square for the whole clip). Background removal: Cut out removes the background from any clip with a local AI model (5 MB, downloads once), and Cut out people uses a sharper model for people (168 MB). Runs on this PC, on the graphics card when Windows allows it. Screen key removes a green or blue screen with strength and soft edge sliders and a color picker for odd screens. Both make a transparent copy of the footage, so the preview and export match and Keep puts the original back.

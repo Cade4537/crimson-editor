@@ -181,6 +181,8 @@ export interface Clip {
   /** Set on stabilized clips: what to go back to when stabilization is turned off. */
   stabilizedFrom?: { mediaId: string; in: number; out: number; strength: number };
   /** Background removed or keyed out: the original footage to go back to, and the settings used. */
+  /** AI enhanced (upscaled) copy: the original footage to go back to, and the settings used. */
+  enhancedFrom?: { mediaId: string; in: number; out: number; settings: import('../lib/bridge').EnhanceOpts };
   cutoutFrom?: { mediaId: string; in: number; out: number; settings: import('../lib/bridge').CutoutOpts };
   /** Transition into this clip from the clip that ends where this one starts. */
   transition?: Transition;
