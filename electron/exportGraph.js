@@ -12,6 +12,7 @@ const MAX_CHUNK_SECONDS = 300;
 
 const { hasRamp, clipDuration, clipEnd, srcAt, reshaped } = require('./speed');
 const { buildTextAss } = require('./ass');
+const loop = require('./loop');
 
 /**
  * Turn transitions into export layers: the two clips are shortened so they stop at the
@@ -367,7 +368,7 @@ function transformLayer(c, m, W, H, src, out, win, fps, maskLabel) {
     }
     return { parts, label: `${out}_p` };
   };
-  if (!isAnimated(c, ['scale', 'x', 'y', 'rotation'])) {
+  if (!isAnimated(c, ['scale', 'x', 'y', 'rotation']) && !c.loop) {
     // clip time in the overlay is chunk time minus where the clip starts in the chunk
     const motion = { zoom: 1 + 0.05 * ((c.fx && c.fx.shake) || 0) };
     const { w, h } = pictureSize(c, m, W, H, (c.scale || 1) * motion.zoom);
@@ -387,17 +388,18 @@ function transformLayer(c, m, W, H, src, out, win, fps, maskLabel) {
     };
   }
   const values = (p) => [c[p], ...((kfs(c, p) || []).map((k) => k.v))];
-  const sBase = Math.min(4, Math.max(1, ...values('scale')));
+  const lp = loop.expr(c.loop, `(${num(win.tStart - c.start)}+in/${fps})`);
+  const sBase = Math.min(4, Math.max(1, ...values('scale').map((v) => v * lp.maxScale)));
   const { w, h } = pictureSize(c, m, W, H, sBase);
   // The transform repeats the outermost pixels into empty space, so keep a transparent border.
   const cw = even(Math.max(W, w) + 8);
   const ch = even(Math.max(H, h) + 8);
   const T = srcExpr(c, win, `in/${fps}`);
   const mo = motionExpr(c.fx, `(${num(win.tStart - c.start)}+in/${fps})`);
-  const S = `((${kfExpr(c, 'scale', T)})*${num(mo.zoom)}/${num(sBase)})`;
-  const A = `((${kfExpr(c, 'rotation', T)})*PI/180)`;
-  const cx = `(${cw / 2}+(${kfExpr(c, 'x', T)}+${mo.dx})*${W})`;
-  const cy = `(${ch / 2}+(${kfExpr(c, 'y', T)}+${mo.dy})*${H})`;
+  const S = `((${kfExpr(c, 'scale', T)})*${num(mo.zoom)}*${lp.scale}/${num(sBase)})`;
+  const A = `((${kfExpr(c, 'rotation', T)}+${lp.rot})*PI/180)`;
+  const cx = `(${cw / 2}+(${kfExpr(c, 'x', T)}+${mo.dx}+${lp.dx})*${W})`;
+  const cy = `(${ch / 2}+(${kfExpr(c, 'y', T)}+${mo.dy}+${lp.dy})*${H})`;
   const corner = (sx, sy) => {
     const dx = `(${sx * (cw / 2)}*${S})`;
     const dy = `(${sy * (ch / 2)}*${S})`;

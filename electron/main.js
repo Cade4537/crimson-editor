@@ -171,6 +171,16 @@ ipcMain.handle('media:pick', async () => {
   return r.canceled ? [] : r.filePaths;
 });
 
+// Built-in sticker pack (PNG files next to the app, outside the archive so FFmpeg can read them).
+ipcMain.handle('stickers:list', async () => {
+  const dir = path.join(__dirname, '..', 'assets', 'stickers').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
+  const list = JSON.parse(fs.readFileSync(path.join(dir, 'stickers.json'), 'utf8'));
+  return list.map((s) => {
+    const file = path.join(dir, s.file);
+    allow(file);
+    return { id: s.id, name: s.name, category: s.category, path: file };
+  });
+});
 ipcMain.handle('media:probe', async (_e, files) => {
   const results = [];
   for (const f of files) {

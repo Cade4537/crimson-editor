@@ -1,0 +1,188 @@
+[
+  {
+    "id": "arrow-right",
+    "name": "Arrow",
+    "category": "Arrows",
+    "file": "arrow-right.png"
+  },
+  {
+    "id": "arrow-down",
+    "name": "Arrow down",
+    "category": "Arrows",
+    "file": "arrow-down.png"
+  },
+  {
+    "id": "arrow-curve",
+    "name": "Curved arrow",
+    "category": "Arrows",
+    "file": "arrow-curve.png"
+  },
+  {
+    "id": "circle",
+    "name": "Circle it",
+    "category": "Arrows",
+    "file": "circle.png"
+  },
+  {
+    "id": "underline",
+    "name": "Underline",
+    "category": "Arrows",
+    "file": "underline.png"
+  },
+  {
+    "id": "x-mark",
+    "name": "X",
+    "category": "Arrows",
+    "file": "x-mark.png"
+  },
+  {
+    "id": "check",
+    "name": "Check",
+    "category": "Arrows",
+    "file": "check.png"
+  },
+  {
+    "id": "star",
+    "name": "Star",
+    "category": "Shapes",
+    "file": "star.png"
+  },
+  {
+    "id": "sparkle",
+    "name": "Sparkle",
+    "category": "Shapes",
+    "file": "sparkle.png"
+  },
+  {
+    "id": "heart",
+    "name": "Heart",
+    "category": "Shapes",
+    "file": "heart.png"
+  },
+  {
+    "id": "fire",
+    "name": "Fire",
+    "category": "Shapes",
+    "file": "fire.png"
+  },
+  {
+    "id": "lightning",
+    "name": "Lightning",
+    "category": "Shapes",
+    "file": "lightning.png"
+  },
+  {
+    "id": "crown",
+    "name": "Crown",
+    "category": "Shapes",
+    "file": "crown.png"
+  },
+  {
+    "id": "skull",
+    "name": "Skull",
+    "category": "Shapes",
+    "file": "skull.png"
+  },
+  {
+    "id": "speech",
+    "name": "Speech bubble",
+    "category": "Shapes",
+    "file": "speech.png"
+  },
+  {
+    "id": "thought",
+    "name": "Thought bubble",
+    "category": "Shapes",
+    "file": "thought.png"
+  },
+  {
+    "id": "laugh",
+    "name": "Laughing",
+    "category": "Faces",
+    "file": "laugh.png"
+  },
+  {
+    "id": "shocked",
+    "name": "Shocked",
+    "category": "Faces",
+    "file": "shocked.png"
+  },
+  {
+    "id": "cool",
+    "name": "Cool",
+    "category": "Faces",
+    "file": "cool.png"
+  },
+  {
+    "id": "crying",
+    "name": "Crying",
+    "category": "Faces",
+    "file": "crying.png"
+  },
+  {
+    "id": "angry",
+    "name": "Angry",
+    "category": "Faces",
+    "file": "angry.png"
+  },
+  {
+    "id": "thinking",
+    "name": "Thinking",
+    "category": "Faces",
+    "file": "thinking.png"
+  },
+  {
+    "id": "wow",
+    "name": "WOW",
+    "category": "Words",
+    "file": "wow.png"
+  },
+  {
+    "id": "omg",
+    "name": "OMG",
+    "category": "Words",
+    "file": "omg.png"
+  },
+  {
+    "id": "lol",
+    "name": "LOL",
+    "category": "Words",
+    "file": "lol.png"
+  },
+  {
+    "id": "bruh",
+    "name": "BRUH",
+    "category": "Words",
+    "file": "bruh.png"
+  },
+  {
+    "id": "gg",
+    "name": "GG",
+    "category": "Gaming",
+    "file": "gg.png"
+  },
+  {
+    "id": "clutch",
+    "name": "CLUTCH",
+    "category": "Gaming",
+    "file": "clutch.png"
+  },
+  {
+    "id": "ace",
+    "name": "ACE",
+    "category": "Gaming",
+    "file": "ace.png"
+  },
+  {
+    "id": "headshot",
+    "name": "Crosshair",
+    "category": "Gaming",
+    "file": "headshot.png"
+  },
+  {
+    "id": "new",
+    "name": "NEW",
+    "category": "Words",
+    "file": "new.png"
+  }
+]

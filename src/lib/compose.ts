@@ -1,3 +1,4 @@
+import { loopMotion } from './loop';
 // Draws one clip into the preview frame. This math matches electron/exportGraph.js so the
 // preview looks the same as the exported file.
 import type { Clip } from '../model/types';
@@ -137,6 +138,12 @@ export function drawClip(
   const T = t - c.start;
   const motion = motionFx(c.fx, T);
   if (motion.zoom !== 1) c = { ...c, scale: (c.scale || 1) * motion.zoom };
+  if (c.loop) {
+    const lp = loopMotion(c.loop, T);
+    c = { ...c, scale: (c.scale || 1) * lp.scale, rotation: (c.rotation || 0) + lp.rot };
+    motion.dx += lp.dx;
+    motion.dy += lp.dy;
+  }
   let src = src0;
   let sw = sw0;
   let sh = sh0;

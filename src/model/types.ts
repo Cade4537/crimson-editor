@@ -123,6 +123,13 @@ export interface TextSpec {
   animOut: TextAnim;
 }
 
+/** A looping animation for stickers, text, images and video. speed: times per second, amount 0..1. */
+export interface LoopAnim {
+  kind: 'bounce' | 'pulse' | 'heartbeat' | 'wiggle' | 'spin' | 'float';
+  speed: number;
+  amount: number;
+}
+
 export type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'difference' | 'add';
 
 /** A blur or pixelate box that hides whatever is under it (names, chats, addresses). */
@@ -188,6 +195,8 @@ export interface Clip {
   transition?: Transition;
   /** Set on text clips (titles, lower thirds...): these clips have no media. */
   text?: TextSpec;
+  /** Looping animation on top of position, scale and rotation. */
+  loop?: LoopAnim;
   /** Set on blur boxes: these clips have no media and hide what is below them. */
   effect?: BlurEffect;
 }

@@ -513,10 +513,24 @@ export function addBlurBox(p: Project, start: number, length = 5, effect: Partia
 export const TEXT_MEDIA = '__text';
 
 /** Add a text clip at a time, on the top video track (or a new one when that is busy there). */
-export function addTextClip(p: Project, start: number, text: TextSpec, length: number, partial: Partial<Clip> = {}): string {
-  let track = tracksOfKind(p, 'video')[0];
+/** The top video track if it is free over [start, start + length], otherwise a new track above. */
+export function overlayTrack(p: Project, start: number, length: number): Track {
+  const track = tracksOfKind(p, 'video')[0];
   const busy = (t: Track) => p.clips.some((c) => c.trackId === t.id && c.start < start + length && clipEnd(c) > start);
-  if (!track || busy(track) || track.locked) track = addTrack(p, 'video');
+  return !track || busy(track) || track.locked ? addTrack(p, 'video') : track;
+}
+
+/** A sticker (or any image) on top of everything at the playhead, small and centered. */
+export function addStickerClip(p: Project, media: MediaItem, start: number, length = 3): string {
+  const track = overlayTrack(p, start, length);
+  const clip = makeClip(media, track.id, start, { out: length, scale: 0.3, volume: 0 });
+  p.clips.push(clip);
+  sortClips(p);
+  return clip.id;
+}
+
+export function addTextClip(p: Project, start: number, text: TextSpec, length: number, partial: Partial<Clip> = {}): string {
+  const track = overlayTrack(p, start, length);
   const clip: Clip = {
     id: uid('clp'), mediaId: TEXT_MEDIA, trackId: track.id, start, in: 0, out: length,
     volume: 0, frame: 'fit', scale: 1, x: 0, y: 0, rotation: 0, mirror: false, opacity: 1, fadeIn: 0, fadeOut: 0, blurAmount: 0,

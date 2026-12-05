@@ -1,3 +1,4 @@
+import { LoopControls } from './LoopControls';
 import type { ReactNode } from 'react';
 import { useStore, getState } from '../store';
 import type { AnimProp, Clip, Ease, FrameMode, Project } from '../model/types';
@@ -181,6 +182,7 @@ function ClipInspector({ clip, project }: { clip: Clip; project: Project }) {
           <AnimSlider clip={clip} prop="rotation" targets={targets} label="Rotation" min={-180} max={180} step={0.5} format={(v) => `${Math.round(v * 10) / 10}°`} />
           <AnimSlider clip={clip} prop="opacity" targets={targets} label="Opacity" min={0} max={1} step={0.01} format={pct} />
           <EaseRow clip={clip} targets={targets} />
+          <LoopControls clip={clip} targets={selection.length ? selection : [clip.id]} />
           {media?.kind === 'image' && <button className="track-btn" title="Pin this image to something moving in the video under it" onClick={trackSelected}>◎ Track motion from the playhead</button>}
           <div className="row" style={{ marginBottom: 12 }}>
             <button className={clip.mirror ? 'active' : ''} onClick={() => edit(setAll((c) => (c.mirror = !clip.mirror)))}>Mirror</button>
@@ -282,6 +284,7 @@ function TextInspector({ clip, project }: { clip: Clip; project: Project }) {
         <label><span>Goes out</span></label>
         <div className="seg">{ANIMS.filter((a) => a.id !== 'typewriter').map((a) => <button key={a.id} className={t.animOut === a.id ? 'active' : ''} onClick={() => edit(tx((x) => (x.animOut = a.id)))}>{a.label}</button>)}</div>
       </div>
+      <LoopControls clip={clip} targets={selection.length ? selection : [clip.id]} />
       <div className="section">Position</div>
       <AnimSlider clip={clip} prop="scale" targets={targets} label="Scale" min={0.1} max={4} step={0.01} format={pct} />
       <div className="row">

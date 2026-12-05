@@ -8,6 +8,7 @@
  */
 const ASS_EM = { Montserrat: 1.556, 'Bebas Neue': 1.296, Inter: 1.427 };
 const { FONT_META } = require('./fontcal');
+const loop = require('./loop');
 const familyOf = (id) => (FONT_META[id] || FONT_META.Montserrat).family;
 const FONT_NAME = 'Montserrat';
 /** Caption line spacing in em, same as the preview (src/lib/captions.ts drawCaption). */
@@ -185,7 +186,8 @@ function buildTextAss(c, W, H, window, factors = ASS_EM) {
   const sample = (from, to, step) => {
     for (let t = from; t < to; t += step) if (t > a0 && t < a1) cuts.add(Math.round(t * 1000) / 1000);
   };
-  if (animated) sample(c.start, end, 1 / 15);
+  if (c.loop) sample(c.start, end, 1 / 30);
+  else if (animated) sample(c.start, end, 1 / 15);
   else {
     if (spec.animIn !== 'none') sample(c.start, c.start + (spec.animIn === 'typewriter' ? Math.min(1.2, dur * 0.6) : ANIM_IN), 1 / 30);
     if (spec.animOut !== 'none') sample(end - ANIM_OUT, end, 1 / 30);
@@ -196,16 +198,18 @@ function buildTextAss(c, W, H, window, factors = ASS_EM) {
   for (let i = 0; i < times.length - 1; i++) {
     const s = times[i];
     const e = times[i + 1];
-    const tm = (s + e) / 2;
+    // loops are sampled once per frame, so use the frame's own time; other animations use the middle
+    const tm = c.loop ? s : (s + e) / 2;
     const T = tm - c.start;
     const src = c.in + T;
     const st = textAnim(spec, T, dur);
     const alpha = st.alpha * kfValue(c, 'opacity', src);
     if (alpha <= 0.001) continue;
-    const x = W / 2 + kfValue(c, 'x', src) * W;
-    const y = H / 2 + (kfValue(c, 'y', src) + st.dy) * H;
-    const sc = Math.round(kfValue(c, 'scale', src) * st.scale * 1000) / 10;
-    const rot = -kfValue(c, 'rotation', src);
+    const lp = loop.value(c.loop, T);
+    const x = W / 2 + (kfValue(c, 'x', src) + lp.dx) * W;
+    const y = H / 2 + (kfValue(c, 'y', src) + st.dy + lp.dy) * H;
+    const sc = Math.round(kfValue(c, 'scale', src) * st.scale * lp.scale * 1000) / 10;
+    const rot = -(kfValue(c, 'rotation', src) + lp.rot);
     const a = Math.round((1 - Math.min(1, alpha)) * 255).toString(16).padStart(2, '0').toUpperCase();
     const vis = visibleLines(spec.text, st.chars);
     const lineH = fontPx * f.lineHeight * (sc / 100);

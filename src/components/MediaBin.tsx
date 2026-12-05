@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import type { MediaItem } from '../model/types';
-import { importDialog, importPaths, insertMediaAtPlayhead, openProject, relinkMedia, removeMedia, restorePiece } from '../actions';
+import { addStickerAtPlayhead, importDialog, importPaths, insertMediaAtPlayhead, openProject, relinkMedia, removeMedia, restorePiece } from '../actions';
 import type { RemovedPiece } from '../model/types';
 import { getState } from '../store';
 import { bridge } from '../lib/bridge';
@@ -12,6 +12,35 @@ export const MEDIA_DRAG_TYPE = 'application/x-crimson-media';
 export const PIECE_DRAG_TYPE = 'application/x-crimson-piece';
 
 /** Footage cut by dead space removal: see it, then drag it back or put it back at the playhead. */
+type Sticker = { id: string; name: string; category: string; path: string };
+let stickerCache: Sticker[] | null = null;
+
+/** The built-in sticker pack. Click to put one at the playhead, or drag it onto the timeline. */
+function StickerList() {
+  const [list, setList] = useState<Sticker[]>(stickerCache ?? []);
+  useEffect(() => {
+    if (!stickerCache) bridge().stickers().then((l) => setList((stickerCache = l))).catch(() => {});
+  }, []);
+  const cats = [...new Set(list.map((s) => s.category))];
+  return (
+    <div className="stickers">
+      {cats.map((cat) => (
+        <div key={cat}>
+          <div className="hint sticker-cat">{cat}</div>
+          <div className="sticker-grid">
+            {list.filter((s) => s.category === cat).map((s) => (
+              <button key={s.id} className="sticker" title={`${s.name}: click to add at the playhead`} onClick={() => addStickerAtPlayhead(s.path)}>
+                <img src={mediaUrl(s.path)} alt={s.name} draggable={false} />
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <div className="hint" style={{ marginTop: 8 }}>Stickers go on top at the playhead. Give them a loop animation in the clip panel.</div>
+    </div>
+  );
+}
+
 function RemovedList() {
   const removed = useStore((s) => s.project.removed ?? []);
   const media = useStore((s) => s.project.media);
@@ -125,7 +154,7 @@ export default function MediaBin() {
   const [drop, setDrop] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; m: MediaItem } | null>(null);
   const [recent, setRecent] = useState<string[]>([]);
-  const [tab, setTab] = useState<'media' | 'removed'>('media');
+  const [tab, setTab] = useState<'media' | 'stickers' | 'removed'>('media');
   const removedCount = useStore((s) => s.project.removed?.length ?? 0);
 
   useEffect(() => {
@@ -158,15 +187,18 @@ export default function MediaBin() {
     >
       <div className="panel-head">
         <button className={`tab${tab === 'media' ? ' on' : ''}`} onClick={() => setTab('media')}>Media</button>
+        <button className={`tab${tab === 'stickers' ? ' on' : ''}`} onClick={() => setTab('stickers')}>Stickers</button>
         <button className={`tab${tab === 'removed' ? ' on' : ''}`} onClick={() => setTab('removed')}>Removed{removedCount ? ` (${removedCount})` : ''}</button>
         <span className="spacer" />
-        <button className="icon" title="Import media (Ctrl+I)" onClick={importDialog}>
+        <button className="icon" title="Import media (Ctrl+I)" onClick={importDialog} style={{ whiteSpace: 'nowrap' }}>
           + Import
         </button>
       </div>
       <div className="panel-body">
         {tab === 'removed' ? (
           <RemovedList />
+        ) : tab === 'stickers' ? (
+          <StickerList />
         ) : media.length ? (
           <div className="bin-grid">
             {media.map((m) => (

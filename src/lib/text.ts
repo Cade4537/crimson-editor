@@ -1,3 +1,4 @@
+import { loopMotion } from './loop';
 // Text clips: fonts, templates, intro/outro animations and preview drawing. electron/ass.js
 // writes the same text as ASS subtitles for export, so the math here is mirrored there.
 import type { Clip, TextAnim, TextSpec } from '../model/types';
@@ -94,11 +95,13 @@ export function drawText(ctx: CanvasRenderingContext2D, c: Clip, t: number, W: n
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = alpha;
-  const ax = (W / 2 + c.x * W) * k;
-  const ay = (H / 2 + (c.y + a.dy) * H) * k;
+  const lp = loopMotion(c.loop, t - c.start);
+  const ax = (W / 2 + (c.x + lp.dx) * W) * k;
+  const ay = (H / 2 + (c.y + a.dy + lp.dy) * H) * k;
   ctx.translate(ax, ay);
-  if (c.rotation) ctx.rotate((c.rotation * Math.PI) / 180);
-  const s = (c.scale || 1) * a.scale;
+  const rot = (c.rotation || 0) + lp.rot;
+  if (rot) ctx.rotate((rot * Math.PI) / 180);
+  const s = (c.scale || 1) * a.scale * lp.scale;
   ctx.scale(s, s);
   ctx.font = `${fontPx}px '${f.family}', 'Segoe UI', sans-serif`;
   ctx.textBaseline = 'middle';

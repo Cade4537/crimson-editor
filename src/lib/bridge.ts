@@ -67,6 +67,7 @@ export interface CrimsonBridge {
   detectBeats(file: string): Promise<{ bpm: number; beats: number[] }>;
   cutout(opts: CutoutOpts & { path: string; start: number; duration: number; fps: number; width: number; height: number }): Promise<ProbeInfo>;
   enhance(opts: EnhanceOpts & { path: string; start: number; duration: number; fps: number; width: number; height: number }): Promise<ProbeInfo>;
+  stickers(): Promise<{ id: string; name: string; category: string; path: string }[]>;
   cutoutModels(): Promise<Record<string, { label: string; sizeMB: number; ready: boolean }>>;
   cancelCutout(path: string): Promise<boolean>;
   onCutoutProgress(fn: (p: { path: string; stage: 'download' | 'cutout' | 'key' | 'enhance'; fraction: number; provider?: string; secondsLeft?: number }) => void): Unsub;

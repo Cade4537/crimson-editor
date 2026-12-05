@@ -3,7 +3,7 @@ import { bridge } from './lib/bridge';
 import type { CutoutOpts, EnhanceOpts, ProbeInfo } from './lib/bridge';
 import { getState } from './store';
 import {
-  addBlurBox, addTextClip, findTrack, makeClip, closeGaps, deleteClips, rippleInsertGap, videoLayersAt, findClip, findMedia, linkClips, moveClips, newProject, pasteClips, placeMedia,
+  addBlurBox, addStickerClip, addTextClip, findTrack, makeClip, closeGaps, deleteClips, rippleInsertGap, videoLayersAt, findClip, findMedia, linkClips, moveClips, newProject, pasteClips, placeMedia,
   projectDuration, rippleRemoveRanges, splitAt, tracksOfKind, uid, unlinkClips, withLinked,
 } from './model/ops';
 import type { MediaItem, Project, RemovedPiece } from './model/types';
@@ -665,6 +665,30 @@ export async function enhanceClip(settings: EnhanceOpts | null) {
   } finally {
     getState().set('cutoutBusy', null);
   }
+}
+
+/** Put a built-in sticker on top of the video at the playhead. */
+export async function addStickerAtPlayhead(file: string) {
+  const s = getState();
+  let media = s.project.media.find((m) => m.path === file);
+  if (!media) {
+    const [r] = await bridge().probe([file]);
+    if (!r.ok) {
+      s.toast(`Sticker failed: ${r.error}`, 'error');
+      return;
+    }
+    media = { ...r.info, id: uid('med') };
+    const m = media;
+    getState().edit((p) => {
+      p.media.push(m);
+    });
+  }
+  let id = '';
+  const m = media;
+  getState().edit((p) => {
+    id = addStickerClip(p, m, snapToFrame(getState().playhead, p.fps));
+  });
+  getState().set('selection', [id]);
 }
 
 /** Put a removed piece back at the playhead, pushing everything after it. */

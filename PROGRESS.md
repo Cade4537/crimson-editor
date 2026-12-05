@@ -1,6 +1,6 @@
 # Crimson Editor progress
 
-**Overall: 90%** (as of v0.9.0)
+**Overall: 91%** (as of v0.10.0)
 
 Each plan section has a weight for how much work it is. Its share of the total counts toward the percentage by how much of it is done.
 
@@ -18,7 +18,7 @@ Each plan section has a weight for how much work it is. Its share of the total c
 | Background removal | 6 | 80% | Edge refine controls and a faster people model still to do |
 | Motion tracking | 6 | 80% | Tracking scale and rotation, and planar tracking still to do |
 | Stabilization | 3 | 85% | Rolling shutter correction and a live preview of the strength still to do |
-| Text, stickers, overlays | 6 | 85% | Built in sticker pack and looping text animations still to do |
+| Text, stickers, overlays | 6 | 100% | |
 | Enhance (AI upscale) | 3 | 90% | Added at Caden's request. A faster model for 4K sources still to do |
 | Effects and filters | 6 | 75% | LUT import, lens flare and body outline still to do |
 | Audio | 2 | 100% | |
@@ -29,6 +29,9 @@ Each plan section has a weight for how much work it is. Its share of the total c
 | Look and distribution | 3 | 85% | Bundled AI models still to do |
 
 ## Release log
+
+### v0.10.0 (91%)
+Stickers: a built in pack of 31 original stickers (arrows, circle and underline highlights, X and check, stars, hearts, fire, crowns, reaction faces, WOW, OMG, LOL, BRUH, NEW, and gaming badges like GG, CLUTCH, ACE and a crosshair). Open the Stickers tab and click one to drop it on top at the playhead. Loop animations: Bounce, Pulse, Heartbeat, Wiggle, Spin and Float with speed and amount sliders, for stickers, text, images and video clips. The preview and the export match (within 2 px in testing).
 
 ### v0.9.0 (90%)
 Enhance: an AI upscaler (Real-ESRGAN, built into the app, no download) for soft, fuzzy or low resolution clips. Pick a clip and choose Sharpen (cleans up at the same size) or upscale to 720p, 1080p, 1440p or 4K. Natural keeps some of the original texture, Full AI uses only the AI result. It works per clip, shows the time left and can be cancelled, and Off puts the original back. Export now has a Sharpen setting (Off, Light, Strong) for the whole video. The new section counts toward the total, so the percentage stays at 90.
