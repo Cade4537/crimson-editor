@@ -171,6 +171,22 @@ ipcMain.handle('media:pick', async () => {
   return r.canceled ? [] : r.filePaths;
 });
 
+// LUTs: built-in color looks and the user's own .cube files.
+const lut = require('./lut');
+const lutDir = () => path.join(__dirname, '..', 'assets', 'luts').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
+ipcMain.handle('luts:builtin', async () =>
+  JSON.parse(fs.readFileSync(path.join(lutDir(), 'luts.json'), 'utf8')).map((l) => ({ id: l.id, name: l.name, path: path.join(lutDir(), l.file) })));
+ipcMain.handle('lut:pick', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Import a LUT', properties: ['openFile'], filters: [{ name: '3D LUT', extensions: ['cube'] }] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle('lut:load', async (_e, file) => {
+  if (!/\.cube$/i.test(file)) throw new Error('Only .cube LUT files can be used');
+  if (fs.statSync(file).size > 20 * 1024 * 1024) throw new Error('The LUT file is too large');
+  const l = lut.parseCube(fs.readFileSync(file, 'utf8'));
+  return { ...l, title: l.title || path.basename(file, path.extname(file)) };
+});
+
 // Built-in sticker pack (PNG files next to the app, outside the archive so FFmpeg can read them).
 ipcMain.handle('stickers:list', async () => {
   const dir = path.join(__dirname, '..', 'assets', 'stickers').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);

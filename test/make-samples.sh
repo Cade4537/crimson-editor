@@ -21,4 +21,6 @@ cd "$OUT"
   -filter_complex "[0][1]overlay=x='200+200*t':y=240" -c:v libx264 -pix_fmt yuv420p greenscreen.mp4
 # a soft, low resolution clip, for AI enhance
 [ -f soft.mp4 ] || ffmpeg -v error -y -f lavfi -i "testsrc2=s=1280x720:r=30:d=1" -vf "scale=320:180,gblur=sigma=0.6" -c:v libx264 -crf 30 -pix_fmt yuv420p soft.mp4
+# smooth natural looking colors (skin tones to sky), for LUTs
+[ -f grad.mp4 ] || ffmpeg -v error -y -f lavfi -i "gradients=s=1280x720:r=30:d=2:c0=0xe8b090:c1=0x4a78b8:c2=0x2f5a2a:c3=0xf2e6c8:nb_colors=4:speed=0.00001:seed=7" -c:v libx264 -crf 12 -pix_fmt yuv420p grad.mp4
 echo "$OUT"

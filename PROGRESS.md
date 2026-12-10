@@ -1,6 +1,6 @@
 # Crimson Editor progress
 
-**Overall: 91%** (as of v0.10.0)
+**Overall: 92%** (as of v0.11.0)
 
 Each plan section has a weight for how much work it is. Its share of the total counts toward the percentage by how much of it is done.
 
@@ -20,7 +20,7 @@ Each plan section has a weight for how much work it is. Its share of the total c
 | Stabilization | 3 | 85% | Rolling shutter correction and a live preview of the strength still to do |
 | Text, stickers, overlays | 6 | 100% | |
 | Enhance (AI upscale) | 3 | 90% | Added at Caden's request. A faster model for 4K sources still to do |
-| Effects and filters | 6 | 75% | LUT import, lens flare and body outline still to do |
+| Effects and filters | 6 | 85% | Lens flare and body outline still to do |
 | Audio | 2 | 100% | |
 | Preview player | 5 | 85% | Needs the GPU (WebGL) renderer once effects arrive |
 | Export | 5 | 100% | |
@@ -29,6 +29,9 @@ Each plan section has a weight for how much work it is. Its share of the total c
 | Look and distribution | 3 | 85% | Bundled AI models still to do |
 
 ## Release log
+
+### v0.11.0 (92%)
+LUTs: the Color panel has a LUT section with 8 built in looks made for Crimson Editor (Teal and Orange, Warm Film, Cool Night, Bleach Bypass, Vintage Fade, Crimson, Mono Contrast, Vibrant), plus Import .cube for any 3D LUT from the internet or a camera maker. A strength slider blends it with the original. The LUT goes on first, so the filter, brightness, contrast and other color settings work on top of it. The preview runs it on the graphics card (with a processor fallback for PCs without WebGL), and preview and export match within a few color levels.
 
 ### v0.10.0 (91%)
 Stickers: a built in pack of 31 original stickers (arrows, circle and underline highlights, X and check, stars, hearts, fire, crowns, reaction faces, WOW, OMG, LOL, BRUH, NEW, and gaming badges like GG, CLUTCH, ACE and a crosshair). Open the Stickers tab and click one to drop it on top at the playhead. Loop animations: Bounce, Pulse, Heartbeat, Wiggle, Spin and Float with speed and amount sliders, for stickers, text, images and video clips. The preview and the export match (within 2 px in testing).

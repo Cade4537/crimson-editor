@@ -1,3 +1,4 @@
+import { setLutNotify } from './lutgl';
 // Preview playback: keeps a small pool of <video>/<audio> elements in step with the timeline
 // clock and draws the visible layers onto the preview canvas every frame.
 import type { Clip, MediaItem, Project } from '../model/types';
@@ -56,6 +57,10 @@ class PlaybackEngine {
   heldFrames = 0;
   /** 1 = normal, 2/4 = fast forward, negative = reverse (from J/K/L). */
   rate = 1;
+
+  constructor() {
+    setLutNotify(() => (this.needsDraw = true));
+  }
 
   attach(canvas: HTMLCanvasElement) {
     this.canvas = canvas;

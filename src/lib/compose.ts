@@ -1,3 +1,4 @@
+import { applyLut, lutFor } from './lutgl';
 import { loopMotion } from './loop';
 // Draws one clip into the preview frame. This math matches electron/exportGraph.js so the
 // preview looks the same as the exported file.
@@ -143,6 +144,16 @@ export function drawClip(
     c = { ...c, scale: (c.scale || 1) * lp.scale, rotation: (c.rotation || 0) + lp.rot };
     motion.dx += lp.dx;
     motion.dy += lp.dy;
+  }
+  // the clip's LUT first, so everything after (color, effects, blur fill) works on the graded picture
+  const lut = c.look?.lut ? lutFor(c.look.lut) : null;
+  if (lut) {
+    const graded = applyLut(src0, sw0, sh0, lut);
+    if (graded) {
+      src0 = graded;
+      sw0 = graded.width;
+      sh0 = graded.height;
+    }
   }
   let src = src0;
   let sw = sw0;

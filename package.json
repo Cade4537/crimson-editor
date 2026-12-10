@@ -1,7 +1,7 @@
 {
   "name": "crimson-editor",
   "productName": "Crimson Editor",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "A free, offline video editor for content creation",
   "author": "Caden",
   "license": "GPL-3.0-or-later",
@@ -21,7 +21,8 @@
     "e2e:track": "npm run build:renderer && xvfb-run -a node test/e2e-track.mjs",
     "e2e:cutout": "npm run build:renderer && xvfb-run -a node test/e2e-cutout.mjs",
     "e2e:enhance": "npm run build:renderer && xvfb-run -a node test/e2e-enhance.mjs",
-    "e2e:stickers": "npm run build:renderer && xvfb-run -a node test/e2e-stickers.mjs"
+    "e2e:stickers": "npm run build:renderer && xvfb-run -a node test/e2e-stickers.mjs",
+    "e2e:lut": "npm run build:renderer && xvfb-run -a node test/e2e-lut.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
@@ -70,7 +71,8 @@
       "node_modules/ffmpeg-static/**",
       "node_modules/ffprobe-static/**",
       "node_modules/onnxruntime-node/bin/**",
-      "assets/stickers/**"
+      "assets/stickers/**",
+      "assets/luts/**"
     ],
     "fileAssociations": [
       {

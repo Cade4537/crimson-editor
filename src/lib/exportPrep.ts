@@ -9,6 +9,7 @@ export function prepareExport(p: Project): { project: Project; masks: Record<str
     const extra: Record<string, unknown> = {};
     const lm = lookMath(c.look);
     if (lm) extra._look = lm;
+    if (c.look?.lut) extra._lut = { path: c.look.lut.path, intensity: c.look.lut.intensity };
     if (c.mask) {
       const m = findMedia(p, c.mediaId);
       if (m && m.width && m.height) {

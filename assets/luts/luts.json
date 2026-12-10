@@ -1,0 +1,42 @@
+[
+  {
+    "id": "teal-orange",
+    "name": "Teal and Orange",
+    "file": "teal-orange.cube"
+  },
+  {
+    "id": "warm-film",
+    "name": "Warm Film",
+    "file": "warm-film.cube"
+  },
+  {
+    "id": "cool-night",
+    "name": "Cool Night",
+    "file": "cool-night.cube"
+  },
+  {
+    "id": "bleach",
+    "name": "Bleach Bypass",
+    "file": "bleach.cube"
+  },
+  {
+    "id": "vintage",
+    "name": "Vintage Fade",
+    "file": "vintage.cube"
+  },
+  {
+    "id": "crimson",
+    "name": "Crimson",
+    "file": "crimson.cube"
+  },
+  {
+    "id": "mono",
+    "name": "Mono Contrast",
+    "file": "mono.cube"
+  },
+  {
+    "id": "vibrant",
+    "name": "Vibrant",
+    "file": "vibrant.cube"
+  }
+]

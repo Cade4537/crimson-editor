@@ -1,4 +1,7 @@
-import { useStore } from '../store';
+import { useEffect, useState } from 'react';
+import { getState, useStore } from '../store';
+import { bridge } from '../lib/bridge';
+import { loadLut } from '../lib/lutgl';
 import type { BlendMode, Clip, ClipFx, Look, MaskShape, MaskSpec, Project } from '../model/types';
 import { BLEND_MODES, DEFAULT_LOOK, FILTERS } from '../lib/look';
 import { Slider } from './Inspector';
@@ -23,6 +26,9 @@ const SHAPES: { id: MaskShape; label: string }[] = [
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
+let builtinCache: { id: string; name: string; path: string }[] | null = null;
+const errText = (e: unknown) => String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
 /** Color filters, adjustments, effects, mask and blend mode for video and image clips. */
 export default function LookControls({ clip }: { clip: Clip }) {
   const edit = useStore((s) => s.edit);
@@ -39,8 +45,38 @@ export default function LookControls({ clip }: { clip: Clip }) {
   const setMask = (fn: (m: MaskSpec) => void) => each((c) => {
     if (c.mask) fn(c.mask);
   });
+  const [builtins, setBuiltins] = useState(builtinCache ?? []);
+  useEffect(() => {
+    if (!builtinCache) bridge().builtinLuts().then((l) => setBuiltins((builtinCache = l))).catch(() => {});
+  }, []);
+  const lut = look.lut;
+  const useLut = async (path: string, name: string) => {
+    try {
+      await loadLut(path);
+    } catch (e) {
+      getState().toast(`That LUT can't be used: ${errText(e)}`, 'error');
+      return;
+    }
+    edit(setLook((l) => (l.lut = { path, name, intensity: l.lut?.intensity ?? 1 })));
+  };
+  const importLut = async () => {
+    const file = await bridge().pickLut();
+    if (file) await useLut(file, file.split(/[\\/]/).pop()!.replace(/\.cube$/i, ''));
+  };
+  const custom = lut && !builtins.some((b) => b.path === lut.path);
   return (
     <>
+      <div className="section">LUT</div>
+      <div className="tr-grid">
+        <button className={!lut ? 'active' : ''} onClick={() => edit(setLook((l) => delete l.lut))}>None</button>
+        {builtins.map((b) => (
+          <button key={b.id} className={lut?.path === b.path ? 'active' : ''} onClick={() => useLut(b.path, b.name)}>{b.name}</button>
+        ))}
+        {custom && <button className="active" title={lut.path}>{lut.name}</button>}
+        <button title="Use your own .cube LUT file" onClick={importLut}>Import .cube</button>
+      </div>
+      {lut && <Slider label="LUT strength" value={lut.intensity} min={0} max={1} step={0.01} format={pct} onChange={(p, v) => setLook((l) => l.lut && (l.lut = { ...l.lut, intensity: v }))(p)} />}
+
       <div className="section">Filter</div>
       <div className="tr-grid">
         <button className={!look.filter ? 'active' : ''} onClick={() => edit(setLook((l) => (l.filter = null)))}>None</button>

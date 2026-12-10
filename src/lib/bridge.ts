@@ -28,6 +28,9 @@ export interface SpeechModel {
 }
 /** AI upscale: output height (at least the source's) and how much of the AI result to use. */
 export type EnhanceOpts = { targetHeight: number; strength: number };
+/** A parsed 3D LUT; data is RGB triples with red changing fastest. */
+export interface CubeLut { title: string; size: number; min: number[]; max: number[]; data: Float32Array }
+
 export type CutoutOpts = { mode: 'ai'; model: 'fast' | 'people' } | { mode: 'key'; color: string; similarity: number; blend: number };
 
 export interface SubsProgress {
@@ -67,6 +70,9 @@ export interface CrimsonBridge {
   detectBeats(file: string): Promise<{ bpm: number; beats: number[] }>;
   cutout(opts: CutoutOpts & { path: string; start: number; duration: number; fps: number; width: number; height: number }): Promise<ProbeInfo>;
   enhance(opts: EnhanceOpts & { path: string; start: number; duration: number; fps: number; width: number; height: number }): Promise<ProbeInfo>;
+  builtinLuts(): Promise<{ id: string; name: string; path: string }[]>;
+  pickLut(): Promise<string | null>;
+  loadLut(path: string): Promise<CubeLut>;
   stickers(): Promise<{ id: string; name: string; category: string; path: string }[]>;
   cutoutModels(): Promise<Record<string, { label: string; sizeMB: number; ready: boolean }>>;
   cancelCutout(path: string): Promise<boolean>;

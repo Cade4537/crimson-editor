@@ -304,6 +304,8 @@ function motionExpr(fx, T) {
 /** Picture filters: look, VHS, glitch color split, vignette. Applied before scaling and moving. */
 function pictureFx(c, H, win, fps) {
   const out = [];
+  // the clip's LUT comes first, like a camera LUT, then the color settings on top
+  if (c._lutFile) out.push(`lut3d=file=${c._lutFile}:interp=trilinear`);
   const lm = c._look;
   if (lm) {
     if (Math.abs(lm.contrast - 1) > 1e-3) {
@@ -441,7 +443,7 @@ function layerFilters(c, m, W, H, inLabel, outLabel, win, fps, maskLabel) {
     const fg = `${outLabel}_fg`;
     const bg = `${outLabel}_bg`;
     parts.push(`[${inLabel}]${pre.join(',')},split=2[${fg}0][${bg}0]`);
-    const bgLook = c._look ? pictureFx({ _look: c._look }, H, win, fps) : [];
+    const bgLook = c._look || c._lutFile ? pictureFx({ _look: c._look, _lutFile: c._lutFile }, H, win, fps) : [];
     parts.push(`[${bg}0]scale=w=${even(W)}:h=${even(H)}:force_original_aspect_ratio=increase,crop=${even(W)}:${even(H)},${bgLook.length ? bgLook.join(',') + ',' : ''}gblur=sigma=${sigma},setsar=1,format=rgba[${bg}]`);
     const t = transformLayer({ ...c, frame: 'fit' }, m, W, H, `${fg}0`, fg, win, fps, maskLabel);
     parts.push(...t.parts);

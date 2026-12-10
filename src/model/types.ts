@@ -80,6 +80,8 @@ export interface Look {
   contrast: number; // 1 = unchanged
   saturation: number; // 1 = unchanged
   temperature: number; // -1 cool .. 1 warm
+  /** A 3D LUT (.cube) applied before the other color settings. */
+  lut?: { path: string; name: string; intensity: number };
 }
 
 export interface ClipFx {

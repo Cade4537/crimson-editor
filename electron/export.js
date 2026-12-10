@@ -4,6 +4,7 @@ const os = require('os');
 const path = require('path');
 const { ffmpeg } = require('./ffmpeg');
 const { planChunks, videoChunkArgs, audioChunkArgs } = require('./exportGraph');
+const lut = require('./lut');
 const { buildAss } = require('./ass');
 const { calibrateFonts } = require('./fontcal');
 
@@ -57,6 +58,19 @@ async function runExport(job, onProgress) {
         const c = project.clips.find((x) => x.id === clipId);
         if (c) c._maskFile = file;
       }
+    }
+    // LUTs: read each .cube once, mix in the intensity, write it next to the other temp files
+    const lutFiles = new Map();
+    for (const c of project.clips) {
+      if (!c._lut) continue;
+      const key = `${c._lut.path}|${c._lut.intensity}`;
+      if (!lutFiles.has(key)) {
+        const table = lut.parseCube(fs.readFileSync(c._lut.path, 'utf8'));
+        const name = `lut${lutFiles.size}.cube`;
+        fs.writeFileSync(path.join(tmp, name), lut.toCube(table, lut.bake(table, c._lut.intensity)));
+        lutFiles.set(key, name);
+      }
+      c._lutFile = lutFiles.get(key);
     }
     const captions = job.captions && job.captions.pages && job.captions.pages.length ? job.captions : null;
     const hasText = project.clips.some((c) => c.text);
